@@ -73,16 +73,32 @@ pub fn paste() -> Result<(), String> {
     }
 }
 
-/// Puts the words where they belong. In tuios: typed into the target pane. Elsewhere: copied, and pasted if asked.
-pub fn deliver(text: &str, submit: bool, also_paste: bool) -> Result<String, String> {
-    if let Some(t) = tuios_target() {
-        crate::tuios::send_text(t.session.as_deref(), Some(&t.pane), text, submit)?;
-        return Ok("typed into the pane".into());
+/// Types the words into the focused app; if that fails, leaves them on the clipboard and says so.
+pub fn type_or_copy(text: &str) -> Result<(), String> {
+    crate::keys::type_text(text).or_else(|e| match copy(text) {
+        Ok(()) => Err(format!("{e} (the words are on the clipboard)")),
+        Err(_) => Err(e),
+    })
+}
+
+fn last_path() -> std::path::PathBuf {
+    crate::config::state_dir().join("last.txt")
+}
+
+/// Keeps the last words for `yapyap type`.
+pub fn save_last(text: &str) {
+    let p = last_path();
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
     }
-    copy(text)?;
-    if also_paste {
-        paste()?;
-        return Ok("pasted".into());
-    }
-    Ok("copied".into())
+    let _ = std::fs::write(p, text);
+}
+
+/// The last words, if they are from the last two minutes (so an old dictation is never typed by surprise).
+pub fn take_last() -> Option<String> {
+    let p = last_path();
+    let age = std::fs::metadata(&p).ok()?.modified().ok()?.elapsed().ok()?;
+    let text = std::fs::read_to_string(&p).ok()?;
+    let _ = std::fs::remove_file(&p);
+    (age.as_secs() < 120 && !text.is_empty()).then_some(text)
 }
