@@ -103,16 +103,105 @@ pub fn take_last() -> Option<String> {
     (age.as_secs() < 120 && !text.is_empty()).then_some(text)
 }
 
-/// A short sound: `start` when the microphone is listening, `stop` when it has stopped. macOS only, and never waits.
-pub fn sound(kind: &str) {
-    if cfg!(target_os = "macos") {
-        let file = if kind == "start" { "Tink" } else { "Pop" };
-        let _ = Command::new("afplay")
-            .arg(format!("/System/Library/Sounds/{file}.aiff"))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+/// A soft two-note chime as a WAV file: rising for `start`, falling for `stop`, one low note for `cancel`. Made
+/// here, so every system sounds the same and nothing is shipped.
+fn chime(kind: &str) -> Vec<u8> {
+    const RATE: u32 = 22_050;
+    let notes: &[(f32, f32)] = match kind {
+        // (Hz, seconds): a fifth up, a fifth down, or one note.
+        "start" => &[(659.3, 0.07), (987.8, 0.11)],
+        "stop" => &[(987.8, 0.07), (659.3, 0.11)],
+        _ => &[(440.0, 0.12)],
+    };
+    let mut pcm: Vec<i16> = Vec::new();
+    for &(f, secs) in notes {
+        let n = (RATE as f32 * secs) as usize;
+        for i in 0..n {
+            let t = i as f32 / RATE as f32;
+            // A quick attack and a smooth decay, with a quiet octave on top for a bell-like tone.
+            let env = (t / 0.006).min(1.0) * (1.0 - i as f32 / n as f32).powf(1.6);
+            let v = (std::f32::consts::TAU * f * t).sin() * 0.8 + (std::f32::consts::TAU * 2.0 * f * t).sin() * 0.2;
+            pcm.push((v * env * 0.22 * i16::MAX as f32) as i16);
+        }
     }
+    let data = (pcm.len() * 2) as u32;
+    let mut w = Vec::with_capacity(44 + data as usize);
+    w.extend(b"RIFF");
+    w.extend((36 + data).to_le_bytes());
+    w.extend(b"WAVEfmt ");
+    w.extend(16u32.to_le_bytes());
+    w.extend(1u16.to_le_bytes()); // PCM
+    w.extend(1u16.to_le_bytes()); // mono
+    w.extend(RATE.to_le_bytes());
+    w.extend((RATE * 2).to_le_bytes());
+    w.extend(2u16.to_le_bytes());
+    w.extend(16u16.to_le_bytes());
+    w.extend(b"data");
+    w.extend(data.to_le_bytes());
+    for s in pcm {
+        w.extend(s.to_le_bytes());
+    }
+    w
+}
+
+static PLAYING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
+
+/// A short sound: `start` when the microphone is listening, `stop` when it has stopped, `cancel`. Never waits;
+/// call [`sounds_done`] before the program ends so the last one is not cut off. `sounds = false` turns them off.
+pub fn sound(kind: &str) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !*ON.get_or_init(|| crate::config::Config::load().map(|c| c.sounds).unwrap_or(true)) {
+        return;
+    }
+    let wav = chime(kind);
+    let name = format!("{kind}.wav");
+    let h = std::thread::spawn(move || play(&wav, &name));
+    if let Ok(mut v) = PLAYING.lock() {
+        v.push(h);
+    }
+}
+
+/// Waits for sounds still playing (a chime is under a quarter of a second).
+pub fn sounds_done() {
+    if let Ok(mut v) = PLAYING.lock() {
+        for h in v.drain(..) {
+            let _ = h.join();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn play(wav: &[u8], _name: &str) {
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn PlaySoundA(sound: *const u8, module: isize, flags: u32) -> i32;
+    }
+    // SND_MEMORY (4) | SND_NODEFAULT (2), and synchronous, on this thread.
+    unsafe {
+        PlaySoundA(wav.as_ptr(), 0, 4 | 2);
+    }
+}
+
+#[cfg(not(windows))]
+fn play(wav: &[u8], name: &str) {
+    let dir = crate::config::state_dir().join("run");
+    let _ = std::fs::create_dir_all(&dir);
+    // One file per process, so two sounds at once do not overwrite each other.
+    let path = dir.join(format!("{}-{name}", std::process::id()));
+    if std::fs::write(&path, wav).is_err() {
+        return;
+    }
+    let players: &[&str] = if cfg!(target_os = "macos") { &["afplay"] } else { &["paplay", "pw-play", "aplay"] };
+    for p in players {
+        let mut c = Command::new(p);
+        if *p == "aplay" {
+            c.arg("-q");
+        }
+        if c.arg(&path).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok() {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&path);
 }
 
 /// A desktop notification, for when nothing else would show a message (a window-manager key has no terminal).
