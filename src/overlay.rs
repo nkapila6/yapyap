@@ -30,6 +30,16 @@ fn tail(text: &str, cols: usize, lines: usize) -> Vec<String> {
     out
 }
 
+/// The most lines of words the card grows to; after that the oldest lines scroll off.
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
+const MAX_LINES: usize = 6;
+
+/// The top line: the name, then what it is doing.
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
+fn heading(status: &str) -> String {
+    format!("yapyap   {status}")
+}
+
 pub use imp::Overlay;
 
 #[cfg(target_os = "macos")]
@@ -111,7 +121,9 @@ mod imp {
     }
 
     const W: f64 = 560.0;
-    const H: f64 = 112.0;
+    const H: f64 = 72.0; // with one line of words; each more line adds LINE
+    const LINE: f64 = 20.0;
+    const BOTTOM: f64 = 96.0;
 
     impl Overlay {
         pub fn open() -> Option<Overlay> {
@@ -125,7 +137,7 @@ mod imp {
                 let _: () = msg!(app, "finishLaunching"; ());
 
                 let screen = CGDisplayBounds(CGMainDisplayID());
-                let frame = Rect { x: (screen.w - W) / 2.0, y: 96.0, w: W, h: H };
+                let frame = Rect { x: (screen.w - W) / 2.0, y: BOTTOM, w: W, h: H };
                 let panel: Id = msg!(cls("NSPanel"), "alloc"; Id);
                 // Borderless (0) and non-activating (1 << 7): clicks and showing it never take the focus.
                 let panel: Id = msg!(panel, "initWithContentRect:styleMask:backing:defer:", frame => Rect,
@@ -176,8 +188,20 @@ mod imp {
         }
 
         pub fn set(&mut self, status: &str, text: &str) {
-            let lines = super::tail(text, 62, 3).join(" ");
+            let lines = super::tail(text, 60, super::MAX_LINES);
+            let n = lines.len().max(1) as f64;
+            let lines = lines.join("\n");
+            let h = H + (n - 1.0) * LINE;
             pooled(|| unsafe {
+                // Grow upwards: the bottom edge stays where it is.
+                let f: Rect = msg!(self.panel, "frame"; Rect);
+                if f.h != h {
+                    let _: () = msg!(self.panel, "setFrame:display:", Rect { h, ..f } => Rect, true => bool; ());
+                    let _: () = msg!(self.status, "setFrame:", Rect { x: 18.0, y: h - 32.0, w: W - 36.0, h: 18.0 } => Rect; ());
+                    let _: () = msg!(self.text, "setFrame:", Rect { x: 18.0, y: 10.0, w: W - 36.0, h: h - 46.0 } => Rect; ());
+                }
+                let status = super::heading(status);
+                let status = status.as_str();
                 let _: () = msg!(self.status, "setStringValue:", nsstring(status) => Id; ());
                 let _: () = msg!(self.text, "setStringValue:", nsstring(&lines) => Id; ());
                 let _: () = msg!(self.panel, "display"; ());
@@ -259,6 +283,11 @@ mod imp {
         fn DispatchMessageW(msg: *const Msg) -> isize;
         fn DestroyWindow(h: Hwnd) -> i32;
         fn GetDlgCtrlID(h: Hwnd) -> i32;
+        fn SetWindowPos(h: Hwnd, after: Hwnd, x: i32, y: i32, w: i32, cy: i32, flags: u32) -> i32;
+        fn MoveWindow(h: Hwnd, x: i32, y: i32, w: i32, cy: i32, repaint: i32) -> i32;
+        fn GetDC(h: Hwnd) -> isize;
+        fn ReleaseDC(h: Hwnd, dc: isize) -> i32;
+        fn DrawTextW(dc: isize, text: *const u16, n: i32, rect: *mut [i32; 4], format: u32) -> i32;
         fn SystemParametersInfoW(action: u32, param: u32, out: *mut c_void, ini: u32) -> i32;
     }
     #[link(name = "gdi32")]
@@ -266,6 +295,7 @@ mod imp {
         fn CreateSolidBrush(color: u32) -> isize;
         fn SetTextColor(dc: isize, color: u32) -> u32;
         fn SetBkColor(dc: isize, color: u32) -> u32;
+        fn SelectObject(dc: isize, obj: isize) -> isize;
         #[allow(clippy::too_many_arguments)]
         fn CreateFontW(h: i32, w: i32, esc: i32, orient: i32, weight: i32, italic: u32, underline: u32, strike: u32,
             charset: u32, out: u32, clip: u32, quality: u32, pitch: u32, face: *const u16) -> isize;
@@ -322,12 +352,18 @@ mod imp {
         hwnd: Hwnd,
         status: Hwnd,
         text: Hwnd,
+        font: isize,
+        x: i32,
+        bottom: i32,
+        h: i32,
     }
+
+    const W: i32 = 600;
+    const H: i32 = 76; // with one line of words
+    const LINE: i32 = 25;
 
     impl Overlay {
         pub fn open() -> Option<Overlay> {
-            const W: i32 = 560;
-            const H: i32 = 112;
             unsafe {
                 let inst = GetModuleHandleW(std::ptr::null());
                 if BRUSH.load(Ordering::Relaxed) == 0 {
@@ -353,7 +389,8 @@ mod imp {
                 // The bottom of the work area (above the taskbar), centred.
                 let mut work = [0i32; 4];
                 SystemParametersInfoW(0x0030, 0, work.as_mut_ptr().cast(), 0); // SPI_GETWORKAREA
-                let (x, y) = ((work[0] + work[2] - W) / 2, work[3] - H - 48);
+                let (x, bottom) = ((work[0] + work[2] - W) / 2, work[3] - 48);
+                let y = bottom - H;
 
                 // Topmost, no taskbar button, never activated, see-through to clicks, translucent.
                 let ex = 0x0000_0008 | 0x0000_0080 | 0x0800_0000 | 0x0000_0020 | 0x0008_0000;
@@ -368,10 +405,10 @@ mod imp {
 
                 let stat = wide("STATIC");
                 let empty = wide("");
-                let child = 0x4000_0000 | 0x1000_0000; // WS_CHILD | WS_VISIBLE
+                let child = 0x4000_0000 | 0x1000_0000 | 0x80; // WS_CHILD | WS_VISIBLE | SS_NOPREFIX (show "&")
                 let status = CreateWindowExW(0, stat.as_ptr(), empty.as_ptr(), child, 18, 12, W - 36, 20, hwnd,
                     STATUS_ID, inst, std::ptr::null_mut());
-                let text = CreateWindowExW(0, stat.as_ptr(), empty.as_ptr(), child, 18, 38, W - 36, H - 46, hwnd,
+                let text = CreateWindowExW(0, stat.as_ptr(), empty.as_ptr(), child, 18, 40, W - 36, H - 48, hwnd,
                     TEXT_ID, inst, std::ptr::null_mut());
                 let face = wide("Segoe UI");
                 let bold = CreateFontW(-15, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
@@ -379,15 +416,31 @@ mod imp {
                 SendMessageW(status, 0x0030, bold as usize, 0); // WM_SETFONT
                 SendMessageW(text, 0x0030, normal as usize, 0);
                 ShowWindow(hwnd, 4); // SW_SHOWNOACTIVATE
-                Some(Overlay { hwnd, status, text })
+                Some(Overlay { hwnd, status, text, font: normal, x, bottom, h: H })
             }
         }
 
         pub fn set(&mut self, status: &str, text: &str) {
-            let lines = super::tail(text, 54, 3).join(" ");
+            let lines = super::tail(text, 56, super::MAX_LINES).join(" ");
+            let words = wide(&lines);
             unsafe {
-                SetWindowTextW(self.status, wide(status).as_ptr());
-                SetWindowTextW(self.text, wide(&lines).as_ptr());
+                // How tall the words are when wrapped at the label's width, at most MAX_LINES lines.
+                let dc = GetDC(self.text);
+                let old = SelectObject(dc, self.font);
+                let mut r = [0, 0, W - 36, 0];
+                DrawTextW(dc, words.as_ptr(), -1, &mut r, 0x400 | 0x10 | 0x800); // CALCRECT | WORDBREAK | NOPREFIX
+                SelectObject(dc, old);
+                ReleaseDC(self.text, dc);
+                let text_h = r[3].clamp(LINE, LINE * super::MAX_LINES as i32);
+                let h = H - LINE + text_h;
+                if h != self.h {
+                    // Grow upwards: the bottom edge stays above the taskbar.
+                    self.h = h;
+                    SetWindowPos(self.hwnd, -1, self.x, self.bottom - h, W, h, 0x10); // topmost, SWP_NOACTIVATE
+                    MoveWindow(self.text, 18, 40, W - 36, text_h + 4, 1);
+                }
+                SetWindowTextW(self.status, wide(&super::heading(status)).as_ptr());
+                SetWindowTextW(self.text, words.as_ptr());
             }
         }
 
@@ -450,6 +503,7 @@ mod imp {
         root_window: unsafe extern "C" fn(*mut Display, c_int) -> Window,
         display_width: unsafe extern "C" fn(*mut Display, c_int) -> c_int,
         display_height: unsafe extern "C" fn(*mut Display, c_int) -> c_int,
+        move_resize_window: unsafe extern "C" fn(*mut Display, Window, c_int, c_int, u32, u32) -> c_int,
         create_simple_window:
             unsafe extern "C" fn(*mut Display, Window, c_int, c_int, u32, u32, u32, c_ulong, c_ulong) -> Window,
         change_window_attributes: unsafe extern "C" fn(*mut Display, Window, c_ulong, *mut SetWindowAttributes) -> c_int,
@@ -496,6 +550,7 @@ mod imp {
                     root_window: f!("XRootWindow"),
                     display_width: f!("XDisplayWidth"),
                     display_height: f!("XDisplayHeight"),
+                    move_resize_window: f!("XMoveResizeWindow"),
                     create_simple_window: f!("XCreateSimpleWindow"),
                     change_window_attributes: f!("XChangeWindowAttributes"),
                     map_raised: f!("XMapRaised"),
@@ -523,10 +578,14 @@ mod imp {
         fonts: *mut c_void,
         status: String,
         text: String,
+        px: c_int,
+        bottom: c_int,
+        h: u32,
     }
 
     const W: u32 = 560;
-    const H: u32 = 120;
+    const H: u32 = 80; // with one line of words
+    const LINE: u32 = 24;
     const BG: c_ulong = 0x1E1E20;
     const CORAL: c_ulong = 0xE24B4A;
     const WHITE: c_ulong = 0xFFFFFF;
@@ -544,7 +603,8 @@ mod imp {
                 let scr = (x.default_screen)(dpy);
                 let root = (x.root_window)(dpy, scr);
                 let (sw, sh) = ((x.display_width)(dpy, scr), (x.display_height)(dpy, scr));
-                let (px, py) = ((sw - W as c_int) / 2, sh - H as c_int - 96);
+                let (px, bottom) = ((sw - W as c_int) / 2, sh - 96);
+                let py = bottom - H as c_int;
                 let win = (x.create_simple_window)(dpy, root, px, py, W, H, 0, 0, BG);
                 // Override-redirect: the window manager leaves it alone, so it floats and never takes the focus.
                 let mut attrs: SetWindowAttributes = std::mem::zeroed();
@@ -556,7 +616,7 @@ mod imp {
                 let fonts = (x.create_font_set)(dpy, c"-*-*-medium-r-normal--18-*-*-*-*-*-*-*,*".as_ptr(),
                     &mut missing, &mut n, &mut def);
                 (x.flush)(dpy);
-                Some(Overlay { x, dpy, win, gc, fonts, status: String::new(), text: String::new() })
+                Some(Overlay { x, dpy, win, gc, fonts, status: String::new(), text: String::new(), px, bottom, h: H })
             }
         }
 
@@ -572,10 +632,17 @@ mod imp {
             }
         }
 
-        fn draw(&self) {
+        fn draw(&mut self) {
+            let lines = super::tail(&self.text, 56, super::MAX_LINES);
+            let h = H + (lines.len().max(1) as u32 - 1) * LINE;
+            if h != self.h {
+                // Grow upwards: the bottom edge stays where it is.
+                self.h = h;
+                unsafe { (self.x.move_resize_window)(self.dpy, self.win, self.px, self.bottom - h as c_int, W, h) };
+            }
             unsafe { (self.x.clear_window)(self.dpy, self.win) };
-            self.line(&self.status, 28, CORAL);
-            for (i, l) in super::tail(&self.text, 56, 3).iter().enumerate() {
+            self.line(&super::heading(&self.status), 28, CORAL);
+            for (i, l) in lines.iter().enumerate() {
                 self.line(l, 56 + 24 * i as c_int, WHITE);
             }
             unsafe { (self.x.flush)(self.dpy) };
