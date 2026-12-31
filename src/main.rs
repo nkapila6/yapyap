@@ -170,9 +170,9 @@ fn main() {
             "update" => update(),
             "overlay-test" => {
                 let mut o = overlay::Overlay::open().ok_or("no floating window on this system")?;
-                let words = "Hey, this is the yapyap overlay. It floats above your windows and never takes the keyboard, so the words go into the field you were typing in.";
+                let words = "Hey, this is the yapyap overlay. It floats above your windows and never takes the keyboard, so the words go into the field you were typing in. As you keep talking the card grows taller, line by line, up to six lines, and after that the oldest words scroll away at the top so the newest ones always stay in view.";
                 let t0 = std::time::Instant::now();
-                while t0.elapsed().as_secs() < 6 {
+                while t0.elapsed().as_secs() < 10 {
                     let n = (t0.elapsed().as_millis() / 120) as usize;
                     let shown: Vec<&str> = words.split(' ').take(n).collect();
                     o.set(&format!("● listening  0:{:02}   English", t0.elapsed().as_secs()), &shown.join(" "));
