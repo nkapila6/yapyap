@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run by `tuios plugins install`: uses the yapyap already on this computer, or installs the latest release.
+set -eu
+for y in "$(command -v yapyap 2>/dev/null)" "$HOME/.local/bin/yapyap" /opt/homebrew/bin/yapyap /usr/local/bin/yapyap; do
+  if [ -n "$y" ] && [ -x "$y" ]; then
+    echo "yapyap: using $("$y" version) at $y"
+    exit 0
+  fi
+done
+curl -fsSL https://raw.githubusercontent.com/nkapila6/yapyap/main/install.sh | sh

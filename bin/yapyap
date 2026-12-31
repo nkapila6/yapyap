@@ -1,0 +1,9 @@
+#!/bin/sh
+# The tuios plugin runs the yapyap installed on this computer (the plugin has no copy of its own).
+for y in "$(command -v yapyap 2>/dev/null)" "$HOME/.local/bin/yapyap" /opt/homebrew/bin/yapyap /usr/local/bin/yapyap; do
+  [ -n "$y" ] && [ -x "$y" ] && exec "$y" "$@"
+done
+msg="yapyap is not installed: curl -fsSL https://raw.githubusercontent.com/nkapila6/yapyap/main/install.sh | sh"
+echo "$msg" >&2
+[ -n "${TUIOS_BIN:-}" ] && "$TUIOS_BIN" plugin-notify "$msg" --level error 2>/dev/null
+exit 1
