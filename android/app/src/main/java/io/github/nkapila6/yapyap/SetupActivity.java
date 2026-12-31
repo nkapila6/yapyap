@@ -59,6 +59,9 @@ public class SetupActivity extends Activity {
     /** Motion: quick, and slowing to a stop, so things settle rather than snap. */
     private static final DecelerateInterpolator SETTLE = new DecelerateInterpolator(2.2f);
 
+    private static final int[] ACCENTS = {R.style.Accent0, R.style.Accent1, R.style.Accent2, R.style.Accent3,
+            R.style.Accent4, R.style.Accent5};
+
     private boolean dark;
     private int bg, surface, field, line, ink, soft, faint, okInk, danger, selected;
 
@@ -88,6 +91,7 @@ public class SetupActivity extends Activity {
     protected void onCreate(Bundle saved) {
         dark = Models.prefs(this).getBoolean("dark", true);
         setTheme(dark ? R.style.Yap : R.style.Yap_Light);
+        getTheme().applyStyle(ACCENTS[Orb.colorChoice(this)], true);
         palette();
         super.onCreate(saved);
         tab = Models.prefs(this).getInt("tab", HOME);
@@ -228,6 +232,12 @@ public class SetupActivity extends Activity {
             content.setAlpha(0f);
             content.setTranslationX(dp(onboarding() ? 28 : 12) * dir);
             content.animate().alpha(1f).translationX(0).setDuration(280).setInterpolator(SETTLE).start();
+        } else if (moved && getIntent().getIntExtra("scroll", 0) > 0) {
+            // Back from a theme change: stay where the person was, with no entrance.
+            final int y = getIntent().getIntExtra("scroll", 0);
+            getIntent().removeExtra("scroll");
+            ScrollView s = findScroll(body);
+            if (s != null) s.post(() -> s.scrollTo(0, y));
         } else if (moved) {
             body.setAlpha(0f);
             body.setTranslationY(dp(10));
@@ -622,6 +632,7 @@ public class SetupActivity extends Activity {
             dot.setBackground(g);
             c.addView(dot, new LinearLayout.LayoutParams(dp(26), dp(26)));
             TextView l = label(dayLetters[i], 12, i == 6 ? ink : faint, i == 6);
+            l.setGravity(Gravity.CENTER);
             l.setPadding(0, dp(6), 0, 0);
             c.addView(l);
             dots.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
@@ -876,6 +887,7 @@ public class SetupActivity extends Activity {
         e.addView(i, new LinearLayout.LayoutParams(dp(64), dp(64)));
         TextView t = label(head, 18, ink, true);
         t.setPadding(0, dp(20), 0, dp(6));
+        t.setGravity(Gravity.CENTER);
         e.addView(t);
         TextView s = label(body, 14, soft, false);
         s.setGravity(Gravity.CENTER);
@@ -984,7 +996,7 @@ public class SetupActivity extends Activity {
             if (Build.VERSION.SDK_INT < 33) Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
         });
         card.setOnLongClickListener(v -> {
-            new AlertDialog.Builder(this)
+            dialog(new AlertDialog.Builder(themed())
                     .setMessage("Delete this from the history?")
                     .setPositiveButton("Delete", (d, w) -> {
                         History.remove(this, e.time);
@@ -993,7 +1005,7 @@ public class SetupActivity extends Activity {
                                 .withEndAction(() -> render(true)).start();
                     })
                     .setNegativeButton("Cancel", null)
-                    .show();
+                    );
             return true;
         });
         press(card);
@@ -1068,7 +1080,8 @@ public class SetupActivity extends Activity {
             Models.prefs(this).edit().putBoolean("dark", i == 0).apply();
             // Let the pill finish sliding, then swap the look without the screen jumping.
             root.postDelayed(() -> {
-                getIntent().putExtra("quiet", true);
+                ScrollView sv = findScroll(root);
+                getIntent().putExtra("quiet", true).putExtra("scroll", sv == null ? 0 : sv.getScrollY());
                 recreate();
             }, 180);
         })));
@@ -1087,11 +1100,11 @@ public class SetupActivity extends Activity {
         g.addView(toggle("Keep history", "Saved only on this phone and never backed up. Password fields are never "
                 + "kept.", History.on(this), on -> History.setOn(this, on)));
         divider(g);
-        View clear = row("Clear history", null, v -> new AlertDialog.Builder(this)
+        View clear = row("Clear history", null, v -> dialog(new AlertDialog.Builder(themed())
                 .setMessage("Delete everything in the history?")
                 .setPositiveButton("Delete all", (d, w) -> History.clear(this))
                 .setNegativeButton("Cancel", null)
-                .show());
+                ));
         ((TextView) clear.findViewWithTag("title")).setTextColor(danger);
         g.addView(clear);
         col.addView(g);
@@ -1165,7 +1178,7 @@ public class SetupActivity extends Activity {
     }
 
     private Drawable styleBg(boolean on) {
-        GradientDrawable g = round(on ? tint(0x1F) : field, dp(14));
+        GradientDrawable g = round(field, dp(14));
         if (on) g.setStroke(dp(2), accent());
         return g;
     }
@@ -1195,9 +1208,9 @@ public class SetupActivity extends Activity {
                 Models.prefs(this).edit().putInt("orb_color", pick).apply();
                 s.animate().scaleX(0.8f).scaleY(0.8f).setDuration(90).withEndAction(() -> render(true)).start();
             });
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(38), dp(38));
-            p.rightMargin = dp(8);
-            row.addView(ring, p);
+            FrameLayout cell = new FrameLayout(this); // spread evenly across the row
+            cell.addView(ring, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+            row.addView(cell, new LinearLayout.LayoutParams(0, dp(44), 1));
         }
         return row;
     }
@@ -1243,7 +1256,7 @@ public class SetupActivity extends Activity {
             pill.setAlpha(0f);
             pill.animate().scaleX(1f).alpha(1f).setDuration(320).setInterpolator(new OvershootInterpolator(1.6f)).start();
         }
-        TextView t = label(name, 12, on ? ink : faint, on);
+        TextView t = label(name, 12, on ? ink : faint, true); // one weight for all, so names never shift
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, dp(4), 0, 0);
         item.addView(t);
@@ -1273,7 +1286,7 @@ public class SetupActivity extends Activity {
             names[i] = Models.name(codes.get(i));
             on[i] = i < picked.size();
         }
-        new AlertDialog.Builder(this)
+        dialog(new AlertDialog.Builder(themed())
                 .setTitle("Languages you speak")
                 .setMultiChoiceItems(names, on, (d, i, checked) -> on[i] = checked)
                 .setPositiveButton("Done", (d, w) -> {
@@ -1286,8 +1299,7 @@ public class SetupActivity extends Activity {
                     Models.setLangs(this, chosen);
                     render(true);
                 })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .setNegativeButton("Cancel", null));
     }
 
     private void download() {
@@ -1323,6 +1335,26 @@ public class SetupActivity extends Activity {
     }
 
     // ---- building blocks ----
+
+    /** This screen's look with the colour picked now (it may have changed since the screen opened). */
+    private android.content.Context themed() {
+        android.view.ContextThemeWrapper w = new android.view.ContextThemeWrapper(this, dark ? R.style.Yap : R.style.Yap_Light);
+        w.getTheme().applyStyle(ACCENTS[Orb.colorChoice(this)], true);
+        return w;
+    }
+
+    /** Shows a dialog in the picked colour: its buttons and its checkmarks, instead of the system's red. */
+    private AlertDialog dialog(AlertDialog.Builder b) {
+        AlertDialog d = b.create();
+        d.setOnShowListener(x -> {
+            for (int w : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
+                android.widget.Button btn = d.getButton(w);
+                if (btn != null) btn.setTextColor(accent());
+            }
+        });
+        d.show();
+        return d;
+    }
 
     private TextView label(String s, float size, int color, boolean bold) {
         TextView t = new TextView(this);
@@ -1542,8 +1574,9 @@ public class SetupActivity extends Activity {
         box.setBackground(round(field, dp(12)));
         box.setPadding(dp(3), dp(3), dp(3), dp(3));
         View thumb = new View(this);
-        thumb.setBackground(round(selected, dp(10)));
-        if (!dark) thumb.setElevation(dp(1));
+        GradientDrawable tb = round(selected, dp(10));
+        if (!dark) tb.setStroke(dp(1), line); // a hairline, not a shadow: a shadow would lift it over the words
+        thumb.setBackground(tb);
         box.addView(thumb, new FrameLayout.LayoutParams(0, -1));
         LinearLayout row = new LinearLayout(this);
         box.addView(row, new FrameLayout.LayoutParams(-1, -2));

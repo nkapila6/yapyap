@@ -19,6 +19,32 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/bg_light</item>
+    </style>
+
+    <!-- The orb colour picked in the app, laid over the look: dialogs, switches and checkmarks follow it. -->
+    <style name="Accent0">
+        <item name="android:colorAccent">#E24B4A</item>
+        <item name="android:colorControlActivated">#E24B4A</item>
+    </style>
+    <style name="Accent1">
+        <item name="android:colorAccent">#7C5CFF</item>
+        <item name="android:colorControlActivated">#7C5CFF</item>
+    </style>
+    <style name="Accent2">
+        <item name="android:colorAccent">#13A89E</item>
+        <item name="android:colorControlActivated">#13A89E</item>
+    </style>
+    <style name="Accent3">
+        <item name="android:colorAccent">#3B82F6</item>
+        <item name="android:colorControlActivated">#3B82F6</item>
+    </style>
+    <style name="Accent4">
+        <item name="android:colorAccent">#F59E0B</item>
+        <item name="android:colorControlActivated">#F59E0B</item>
+    </style>
+    <style name="Accent5">
+        <item name="android:colorAccent">#6B7280</item>
+        <item name="android:colorControlActivated">#6B7280</item>
     </style>
 </resources>
