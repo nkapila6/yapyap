@@ -81,5 +81,11 @@ jobs:
           sed -e "s|REPO|$GITHUB_REPOSITORY|g" -e "s|TAG|$GITHUB_REF_NAME|g" .github/release-notes.md > notes.md
           cd dist && sha256sum * > checksums.txt
           pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag $pre \
-            --title "yapyap $GITHUB_REF_NAME" --notes-file ../notes.md --generate-notes
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # A tag moved to a new commit: swap the files in place, so the download never goes missing.
+            gh release upload "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file ../notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag $pre \
+              --title "yapyap $GITHUB_REF_NAME" --notes-file ../notes.md --generate-notes
+          fi
