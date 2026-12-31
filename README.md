@@ -23,14 +23,29 @@ SHA-256, and keeps it. After that yapyap works offline.
 
 ## Install
 
-Prebuilt binaries for each OS are on the [releases page](https://github.com/nkapila6/yapyap/releases). Or build it:
+macOS and Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nkapila6/yapyap/main/install.sh | sh
+yapyap fetch   # downloads the speech model once (~34 MB)
+```
+
+The script picks the latest release for your OS and chip, checks it against the release's `checksums.txt`, and
+puts `yapyap` in `~/.local/bin`. Set `YAPYAP_VERSION=v0.0.1` for a particular release, or `YAPYAP_INSTALL_DIR`
+for another folder. It is short; [read it](install.sh) before you pipe it to `sh`.
+
+Windows: download `yapyap-x86_64-pc-windows-msvc.zip` from the
+[latest release](https://github.com/nkapila6/yapyap/releases/latest) and put `yapyap.exe` on your PATH.
+
+Or build it from source with Rust:
 
 ```sh
 cargo install --git https://github.com/nkapila6/yapyap
 ```
 
 On Linux the microphone needs the ALSA headers to build (`libasound2-dev` on Debian and Ubuntu,
-`alsa-lib-devel` on Fedora).
+`alsa-lib-devel` on Fedora). Linux binaries need the ALSA library at run time (`libasound2`), which most desktops
+already have.
 
 ## A hotkey from your window manager
 
