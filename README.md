@@ -151,6 +151,40 @@ height = 10
 
 tuios runs native plugins on Linux and macOS today.
 
+## herdr
+
+```sh
+herdr plugin install nkapila6/yapyap/herdr
+```
+
+The plugin runs the yapyap on your PATH (install it first), and puts the words straight into the pane with
+`herdr pane send-text`, without pressing Enter. It adds three actions:
+
+- **Dictate (start / stop)** (`nkapila6.yapyap.toggle`): a floating card shows the live words; run it again and the
+  words go into the pane you started in.
+- **Dictate in a popup** (`nkapila6.yapyap.popup`): the popup, as a herdr popup; Enter puts the words in your pane.
+- **Dictate: cancel** (`nkapila6.yapyap.cancel`).
+
+Bind keys in herdr's `config.toml` (`~/.config/herdr/`, or `%APPDATA%\herdr\` on Windows), then run
+`herdr server reload-config`:
+
+```toml
+[[keys.command]]
+key = "prefix+v"
+type = "plugin_action"
+command = "nkapila6.yapyap.toggle"
+description = "Dictate"
+
+[[keys.command]]
+key = "prefix+shift+v"
+type = "plugin_action"
+command = "nkapila6.yapyap.popup"
+description = "Dictate in a popup"
+```
+
+Check that the keys are free in your herdr config first. `herdr plugin log list --plugin nkapila6.yapyap` shows
+what went wrong if nothing happens.
+
 ## Settings
 
 `yapyap config` prints where the file lives. Every key is optional:
