@@ -27,7 +27,6 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -45,11 +44,16 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
     private LinearLayout card;
     private TextView cardStatus, cardWords;
     private LangChips chips;
-    private ImageView bubble;
+    private Orb bubble;
+    /** The bubble's sizes (the disc's radius), and their names. */
+    static final float[] SIZES = {20, 26, 32};
+    static final String[] SIZE_NAMES = {"Small", "Medium", "Large"};
+    /** While nobody is using it the bubble is see-through, so it stays out of the way. */
+    private static final float RESTING = 0.45f;
+    private final Runnable rest = () -> fade(false);
     private FrameLayout holder;
     /** Where the bubble itself sits; the card above it grows upward so the bubble never moves under a thumb. */
     private int bubbleY;
-    private GradientDrawable bubbleBg;
     private boolean shown, picking;
     private long started;
     /** The field this dictation types into, its app (for the history) and whether it is a password (never logged). */
@@ -115,6 +119,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         card.addView(cardWords);
         chips = new LangChips(this, code -> {
             picking = false;
+            main.postDelayed(rest, 1500);
             card.setVisibility(View.GONE);
         });
         LinearLayout.LayoutParams chp = new LinearLayout.LayoutParams(-2, -2);
@@ -126,17 +131,10 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         panel.addView(card, cardP);
 
         holder = new FrameLayout(this);
-        bubble = new ImageView(this);
-        bubbleBg = new GradientDrawable();
-        bubbleBg.setShape(GradientDrawable.OVAL);
-        bubbleBg.setColor(YapKeyboard.CORAL);
-        bubble.setBackground(bubbleBg);
-        bubble.setImageResource(R.drawable.ic_mic);
-        bubble.setScaleType(ImageView.ScaleType.CENTER);
-        bubbleBg.setStroke(dp(2), Color.WHITE); // a ring, so it shows on dark and light apps alike
+        bubble = new Orb(this, SIZES[0], true); // the white ring makes it stand out over dark and light apps alike
         bubble.setContentDescription("yapyap: tap to dictate, hold to switch language");
-        holder.addView(bubble, new FrameLayout.LayoutParams(dp(56), dp(56)));
-        holder.setPadding(dp(10), dp(10), dp(10), dp(10));
+        holder.addView(bubble, new FrameLayout.LayoutParams(dp(SIZES[0] * 3), dp(SIZES[0] * 3)));
+        bubble.setAlpha(RESTING);
         panel.addView(holder, new LinearLayout.LayoutParams(-2, -2));
         touch(bubble);
 
@@ -146,7 +144,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
                 PixelFormat.TRANSLUCENT);
         boolean right = Models.prefs(this).getBoolean("bubble_right", true);
         lp.gravity = Gravity.TOP | (right ? Gravity.END : Gravity.START);
-        lp.x = dp(8);
+        lp.x = dp(2);
         bubbleY = Models.prefs(this).getInt("bubble_y", getResources().getDisplayMetrics().heightPixels / 3);
         lp.y = bubbleY;
         align(right);
@@ -189,6 +187,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
                     start[0] = lp.x;
                     start[1] = bubbleY;
                     dragging[0] = held[0] = false;
+                    fade(true);
                     main.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE:
@@ -207,7 +206,10 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
                     return true;
                 case MotionEvent.ACTION_UP:
                     main.removeCallbacks(hold);
-                    if (dragging[0]) settle(e.getRawX());
+                    if (dragging[0]) {
+                        settle(e.getRawX());
+                        main.postDelayed(rest, 1500);
+                    }
                     else if (!held[0]) {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                         toggle();
@@ -215,6 +217,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     main.removeCallbacks(hold);
+                    main.postDelayed(rest, 1500);
                     return true;
                 default:
                     return true;
@@ -222,10 +225,27 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         });
     }
 
+    /** The picked size, colour and icon. */
+    private void applyLook() {
+        int i = Math.max(0, Math.min(SIZES.length - 1, Models.prefs(this).getInt("bubble_size", 0)));
+        bubble.setCore(SIZES[i]);
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) bubble.getLayoutParams();
+        p.width = p.height = dp(SIZES[i] * 3);
+        bubble.setLayoutParams(p);
+        bubble.applyLook();
+    }
+
+    /** Solid while touched, talking or picking a language; see-through otherwise. */
+    private void fade(boolean awake) {
+        main.removeCallbacks(rest);
+        float to = awake || dictation.running() || picking ? 1f : RESTING;
+        bubble.animate().alpha(to).setDuration(to == 1f ? 120 : 700).start();
+    }
+
     private void settle(float rawX) {
         boolean right = rawX > getResources().getDisplayMetrics().widthPixels / 2f;
         lp.gravity = Gravity.TOP | (right ? Gravity.END : Gravity.START);
-        lp.x = dp(8);
+        lp.x = dp(2); // the orb's view already leaves room around the disc
         align(right);
         if (shown) wm.updateViewLayout(panel, lp);
         Models.prefs(this).edit().putBoolean("bubble_right", right).putInt("bubble_y", bubbleY).apply();
@@ -234,7 +254,11 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
     private void show(boolean on) {
         if (wm == null || on == shown) return;
         shown = on;
-        if (on) wm.addView(panel, lp);
+        if (on) {
+            applyLook();
+            bubble.setAlpha(RESTING);
+            wm.addView(panel, lp);
+        }
         else {
             picking = false;
             card.setVisibility(View.GONE);
@@ -288,13 +312,16 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         }
         picking = !picking;
         card.setVisibility(picking ? View.VISIBLE : View.GONE);
+        fade(picking);
+        if (!picking) main.postDelayed(rest, 1500);
     }
 
     private void toggle() {
         if (dictation.running()) {
             dictation.stop();
             cardStatus.setText("● finishing…");
-            bubble.setImageResource(R.drawable.ic_mic);
+            bubble.setIcon(R.drawable.ic_mic);
+            bubble.setState(Orb.FINISHING);
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
@@ -320,14 +347,16 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
     @Override
     public void loading() {
         cardStatus.setText("● loading " + Models.name(Models.lang(this)) + "…");
+        bubble.setState(Orb.LOADING);
     }
 
     @Override
     public void words(String text) {
         if (started == 0) {
             started = SystemClock.elapsedRealtime();
-            bubble.setImageResource(R.drawable.ic_stop);
-            bubbleBg.setColor(0xFFB83A39);
+            bubble.setIcon(R.drawable.ic_stop);
+            bubble.setState(Orb.LISTENING);
+            bubble.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             main.post(tick);
         }
         cardWords.setText(text.isEmpty() ? "…" : text);
@@ -340,8 +369,18 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
             flash("heard nothing");
             return;
         }
-        if (!insert(text)) flash("Could not type here; copied, paste it with a long press.");
+        if (insert(text)) {
+            bubble.pop();
+            bubble.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+        } else {
+            flash("Could not type here; copied, paste it with a long press.");
+        }
         if (!secret) History.add(this, Models.lang(this), app, text);
+    }
+
+    @Override
+    public void level(float rms) {
+        bubble.level(rms);
     }
 
     @Override
@@ -353,9 +392,10 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
     private void idle() {
         started = 0;
         main.removeCallbacks(tick);
-        bubble.setImageResource(R.drawable.ic_mic);
-        bubbleBg.setColor(YapKeyboard.CORAL);
+        bubble.setIcon(R.drawable.ic_mic);
+        bubble.setState(Orb.IDLE);
         card.setVisibility(View.GONE);
+        main.postDelayed(rest, 1500);
     }
 
     /** A short note in the card, then it goes away. */

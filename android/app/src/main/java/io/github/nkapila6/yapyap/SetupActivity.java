@@ -36,6 +36,7 @@ public class SetupActivity extends Activity {
     private TextView historyEmpty;
     private Button clearButton;
     private TextView downloadNote;
+    private Orb preview;
     private boolean downloading;
     /** The colours of the light or dark look: background, text, softer text, notes, faint text, cards, outlines, done, danger. */
     private int bg, ink, soft, noteInk, faint, cardBg, line, okBg, okInk, danger;
@@ -123,6 +124,19 @@ public class SetupActivity extends Activity {
                 + "field; hold it to switch language; drag it anywhere. In Accessibility, open yapyap and turn it on. "
                 + "Android will warn that it can see the screen: yapyap only looks for the text field you are in so it "
                 + "can show the bubble and type into it, and nothing leaves the phone."));
+
+        col.addView(step("Look"));
+        preview = new Orb(this, 30, false);
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(96), dp(96));
+        pp.gravity = Gravity.CENTER_HORIZONTAL;
+        col.addView(preview, pp);
+        col.addView(label("Colour"));
+        col.addView(choices(Orb.COLOR_NAMES, Orb.COLORS, "orb_color", Orb.colorChoice(this)));
+        col.addView(label("Icon"));
+        col.addView(choices(Orb.ICON_NAMES, null, "orb_icon", Orb.iconChoice(this)));
+        col.addView(label("Bubble size"));
+        col.addView(choices(YapBubble.SIZE_NAMES, null, "bubble_size", Models.prefs(this).getInt("bubble_size", 0)));
+        col.addView(note("The bubble is see-through until you touch it, so it stays out of the way."));
 
         col.addView(step("Try it"));
         EditText tryIt = new EditText(this);
@@ -359,6 +373,57 @@ public class SetupActivity extends Activity {
         t.setTextColor(color);
         t.setLineSpacing(0, 1.15f);
         return t;
+    }
+
+    private TextView label(String s) {
+        TextView t = text(s, 14, soft);
+        t.setPadding(0, dp(12), 0, dp(6));
+        return t;
+    }
+
+    /** A row of choices saved as a number under {@code pref}; with {@code swatches}, each shows its colour. */
+    private View choices(String[] names, int[] swatches, String pref, int current) {
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        scroll.addView(row);
+        TextView[] all = new TextView[names.length];
+        for (int i = 0; i < names.length; i++) {
+            final int pick = i;
+            TextView c = text(names[i], 14, ink);
+            c.setPadding(dp(14), dp(8), dp(14), dp(8));
+            c.setGravity(Gravity.CENTER_VERTICAL);
+            if (swatches != null) {
+                GradientDrawable dot = new GradientDrawable();
+                dot.setShape(GradientDrawable.OVAL);
+                dot.setColor(swatches[i]);
+                dot.setSize(dp(14), dp(14));
+                c.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null);
+                c.setCompoundDrawablePadding(dp(8));
+            }
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+            p.rightMargin = dp(8);
+            row.addView(c, p);
+            all[i] = c;
+            c.setOnClickListener(v -> {
+                Models.prefs(this).edit().putInt(pref, pick).apply();
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                for (int j = 0; j < all.length; j++) chip(all[j], j == pick);
+                preview.applyLook();
+                preview.pop();
+            });
+            chip(c, i == current);
+        }
+        return scroll;
+    }
+
+    private void chip(TextView c, boolean on) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        if (on) bg.setColor(cardBg);
+        bg.setStroke(dp(on ? 2 : 1), on ? YapKeyboard.CORAL : line);
+        c.setBackground(bg);
+        c.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     }
 
     private TextView note(String s) {

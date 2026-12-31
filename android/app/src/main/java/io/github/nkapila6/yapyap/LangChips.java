@@ -62,7 +62,7 @@ final class LangChips extends HorizontalScrollView {
         t.setPadding(dp(12), dp(6), dp(12), dp(6));
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(16));
-        if (on) bg.setColor(YapKeyboard.CORAL);
+        if (on) bg.setColor(Orb.COLORS[Orb.colorChoice(getContext())]);
         else {
             bg.setColor(YapKeyboard.KEY);
             bg.setStroke(dp(1), 0xFF46464C);

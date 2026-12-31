@@ -23,6 +23,9 @@ final class Dictation {
         void done(String text);
 
         void failed(String why);
+
+        /** How loud the microphone is, about ten times a second while recording (root mean square of the samples). */
+        default void level(float rms) {}
     }
 
     /** One dictation's switches. */
@@ -106,6 +109,10 @@ final class Dictation {
                 while (r.on) {
                     int n = rec.read(buf, 0, buf.length, AudioRecord.READ_BLOCKING);
                     if (n <= 0) continue;
+                    double sum = 0;
+                    for (int i = 0; i < n; i++) sum += buf[i] * buf[i];
+                    final float rms = (float) Math.sqrt(sum / n);
+                    post(r, () -> l.level(rms));
                     String text = Engine.push(engine, buf, n);
                     if (text != null && !text.equals(last)) {
                         last = text;
