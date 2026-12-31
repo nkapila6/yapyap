@@ -825,4 +825,20 @@ version = "0.0.1"
 dependencies = [
  "cpal",
  "tinyasr",
+ "yapyap-core",
+]
+
+[[package]]
+name = "yapyap-android"
+version = "0.0.1"
+dependencies = [
+ "tinyasr",
+ "yapyap-core",
+]
+
+[[package]]
+name = "yapyap-core"
+version = "0.0.1"
+dependencies = [
+ "tinyasr",
 ]
