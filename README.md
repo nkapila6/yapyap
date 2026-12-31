@@ -34,7 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/nkapila6/yapyap/main/install.sh | s
 It asks which languages you speak (say `hi en` for Hindi and English) and downloads only what those need.
 
 The script picks the latest release for your OS and chip, checks it against the release's `checksums.txt`, and
-puts `yapyap` in `~/.local/bin`. Set `YAPYAP_VERSION=v0.0.1` for a particular release, or `YAPYAP_INSTALL_DIR`
+puts `yapyap` in `~/.local/bin`. Set `YAPYAP_VERSION=v0.0.2` for a particular release, or `YAPYAP_INSTALL_DIR`
 for another folder, and `YAPYAP_LANGUAGES="hi en"` to skip the question. `yapyap update` runs it again later and
 keeps your languages. It is short; [read it](install.sh) before you pipe it to `sh`.
 
