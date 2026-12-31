@@ -1,14 +1,16 @@
 #!/bin/sh
-# Installs the latest yapyap release for this computer.
+# Installs the latest yapyap release for this computer, then asks which languages you speak.
 #
 #   curl -fsSL https://raw.githubusercontent.com/nkapila6/yapyap/main/install.sh | sh
 #
-# YAPYAP_VERSION=v0.0.1   install that release instead of the latest
-# YAPYAP_INSTALL_DIR=dir  install there instead of ~/.local/bin
+# YAPYAP_VERSION=v0.0.1     install that release instead of the latest
+# YAPYAP_INSTALL_DIR=dir    install there instead of ~/.local/bin
+# YAPYAP_LANGUAGES="hi en"  these languages, without asking ("keep": leave them as they are)
 set -eu
 
 repo=nkapila6/yapyap
 dir=${YAPYAP_INSTALL_DIR:-$HOME/.local/bin}
+name=${YAPYAP_NAME:-yapyap}
 
 say() { printf 'yapyap: %s\n' "$*"; }
 die() { say "$*" >&2; exit 1; }
@@ -16,7 +18,7 @@ die() { say "$*" >&2; exit 1; }
 case "$(uname -s)" in
   Darwin) os=apple-darwin ;;
   Linux) os=unknown-linux-gnu ;;
-  *) die "no prebuilt binary for $(uname -s); on Windows download the zip from https://github.com/$repo/releases" ;;
+  *) die "no prebuilt binary for $(uname -s); on Windows download the zip from https://github.com/$repo/releases/latest" ;;
 esac
 case "$(uname -m)" in
   arm64 | aarch64) arch=aarch64 ;;
@@ -50,12 +52,37 @@ fi
 
 tar xzf "$tmp/$file" -C "$tmp"
 mkdir -p "$dir"
-cp "$tmp/yapyap-$target/yapyap" "$dir/yapyap"
-chmod 755 "$dir/yapyap"
+cp "$tmp/yapyap-$target/yapyap" "$dir/$name.new"
+chmod 755 "$dir/$name.new"
+mv -f "$dir/$name.new" "$dir/$name"
+bin=$dir/$name
+say "installed $("$bin" version) to $bin"
 
-say "installed $("$dir/yapyap" version) to $dir/yapyap"
+# Languages: from YAPYAP_LANGUAGES, or asked on the terminal (this script's stdin is the pipe from curl).
+langs=${YAPYAP_LANGUAGES:-}
+if [ "$langs" != keep ]; then
+  if [ -z "$langs" ] && (exec </dev/tty) 2>/dev/null; then
+    current=$("$bin" languages --current 2>/dev/null || echo en)
+    echo
+    "$bin" languages | sed '/^Choose with/d'
+    tries=0
+    while :; do
+      printf 'Which languages do you speak? Codes, separated by spaces [%s]: ' "$current" >/dev/tty
+      read -r langs </dev/tty || langs=
+      langs=${langs:-$current}
+      # shellcheck disable=SC2086 # one argument per code
+      if "$bin" languages $langs; then break; fi
+      tries=$((tries + 1))
+      [ "$tries" -lt 3 ] || die "no languages set; choose later with: yapyap languages hi en"
+    done
+  else
+    # shellcheck disable=SC2086
+    "$bin" languages ${langs:-en} || die "could not set the languages; choose later with: yapyap languages hi en"
+  fi
+fi
+
 case ":$PATH:" in
   *":$dir:"*) ;;
   *) say "add $dir to your PATH, e.g.: echo 'export PATH=\"$dir:\$PATH\"' >> ~/.zshrc" ;;
 esac
-say "next: yapyap fetch   (downloads the speech model once)"
+say "ready: run 'yapyap popup' and talk; 'yapyap languages' changes your languages, 'yapyap update' updates"
