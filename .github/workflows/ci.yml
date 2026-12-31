@@ -78,5 +78,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist && sha256sum * > checksums.txt
-          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag \
+          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --verify-tag $pre \
             --notes "Binaries for macOS, Linux and Windows. tuios plugin: tuios plugins install $GITHUB_REPOSITORY@$GITHUB_REF_NAME"
