@@ -1,0 +1,52 @@
+api = 1
+id = "nkapila6.yapyap"
+name = "yapyap"
+version = "0.1.0"
+description = "Talk to your agents: push-to-talk dictation into the focused pane, on-device (Telegram TinyASR)"
+min_tuios = "0.11.0"
+platforms = ["linux", "macos"]
+
+# write: type the words into the pane you were in.
+# ui: the microphone cell in the dock and its messages.
+[permissions]
+grants = ["write", "ui"]
+
+# Needs a Rust toolchain. On Linux the microphone also needs the ALSA headers
+# (libasound2-dev on Debian and Ubuntu, alsa-lib-devel on Fedora).
+[[build]]
+command = ["cargo", "build", "--release", "--locked"]
+
+[[cell]]
+id = "mic"
+side = "right"
+
+# Shows the idle microphone cell when the plugin starts; exits at once.
+[[process]]
+id = "cell"
+run = "startup"
+command = ["target/release/yapyap", "cell"]
+
+# Windowless: run once to start, again to stop. The dock shows the live words,
+# then they are typed into the pane that had the focus.
+[[process]]
+id = "toggle"
+run = "action"
+title = "Dictate (start / stop)"
+description = "Talk, then run it again to type the words into the focused pane"
+command = ["target/release/yapyap", "toggle"]
+
+[[process]]
+id = "cancel"
+run = "action"
+title = "Cancel dictation"
+command = ["target/release/yapyap", "cancel"]
+
+# The popup: live words in a small window, Enter to type them into the pane.
+[[process]]
+id = "popup"
+run = "pane"
+title = "Dictate in a popup"
+placement = "popup"
+width = 72
+height = 10
+command = ["target/release/yapyap", "popup"]
