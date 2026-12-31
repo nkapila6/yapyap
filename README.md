@@ -56,25 +56,50 @@ languages inside one sentence (Hinglish) goes to the language it hears most; Tin
 
 ## A hotkey from your window manager
 
-A window-manager key opens a small floating terminal that runs the popup, so you see the words as you speak. When you
-press Enter the window closes, focus goes back where you were, and `yapyap type` types the words into that field. AeroSpace on macOS, with Ghostty:
+Bind one key to `yapyap toggle`: press it in any text field, talk, press it again, and the words are typed there. No
+window opens. On macOS you hear a sound and see a notification when it starts listening, and a second sound when it
+stops. A key per language (`--lang en`, `--lang hi`) starts faster than having yapyap work out the language.
+
+Window managers start programs without your shell's `PATH`, so give the full path: `which yapyap` prints it (usually
+`/Users/you/.local/bin/yapyap`).
+
+[Rift](https://github.com/acsandmann/rift), in the key bindings of its config:
+
+```toml
+"Alt + 9" = { exec = ["/Users/you/.local/bin/yapyap", "toggle", "--lang", "en"] }
+"Alt + 8" = { exec = ["/Users/you/.local/bin/yapyap", "toggle", "--lang", "hi"] }
+```
+
+[AeroSpace](https://github.com/nikitabobko/AeroSpace):
 
 ```toml
 # ~/.aerospace.toml
 [mode.main.binding]
-alt-v = 'exec-and-forget sh -c "open -nWa Ghostty --args --title=yapyap -e yapyap popup && yapyap type"'
+alt-9 = 'exec-and-forget /Users/you/.local/bin/yapyap toggle --lang en'
+alt-8 = 'exec-and-forget /Users/you/.local/bin/yapyap toggle --lang hi'
+```
+
+To see the words while you talk, open the popup in a small floating terminal instead. When you press Enter the window
+closes, focus goes back where you were, and `yapyap type` types the words into that field. With Ghostty (any terminal
+works):
+
+```toml
+# Rift
+"Alt + Shift + 9" = { exec = ["sh", "-c", "open -nWa Ghostty --args --title=yapyap -e /Users/you/.local/bin/yapyap popup && /Users/you/.local/bin/yapyap type"] }
+
+# AeroSpace
+alt-shift-9 = 'exec-and-forget sh -c "open -nWa Ghostty --args --title=yapyap -e ~/.local/bin/yapyap popup && ~/.local/bin/yapyap type"'
 
 [[on-window-detected]]
 if.window-title-regex-substring = 'yapyap'
 run = 'layout floating'
 ```
 
-Any terminal works (kitty, WezTerm, Alacritty). For no window at all, bind the key to `yapyap toggle` instead: press it in a text field, talk, press it again,
-and the words are typed there.
+In Rift, add a rule that floats windows titled `yapyap`.
 
-On macOS, allow the microphone the first time, for your terminal or for the app that runs yapyap (AeroSpace for a
-hotkey). Typing the words needs Accessibility for that same app, which AeroSpace already has (System Settings >
-Privacy & Security).
+On macOS, allow the microphone the first time, for the app that runs yapyap (Rift or AeroSpace for a hotkey, your
+terminal otherwise). Typing the words needs Accessibility for that same app, which a window manager already has
+(System Settings > Privacy & Security).
 
 ## tuios
 
