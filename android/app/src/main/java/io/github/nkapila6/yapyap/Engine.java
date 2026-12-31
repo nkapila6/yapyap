@@ -22,5 +22,14 @@ final class Engine {
     /** Ends the dictation; answers the final words. */
     static native String finish(long engine);
 
+    /** Words to prefer from the next dictation on, one a line, such as names. */
+    static native void phrases(long engine, String lines);
+
+    /**
+     * The voice commands ("new line", "scratch that") and your own spellings ({@code words}: "heard=typed" lines)
+     * applied to final words. Starts with U+0001 when the dictation was only "scratch that": take back the one before.
+     */
+    static native String edit(String text, String words);
+
     static native void free(long engine);
 }

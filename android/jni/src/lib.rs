@@ -90,6 +90,8 @@ fn text(t: &Transcript, with_open: bool) -> String {
 struct Engine {
     session: Option<Session<'static>>,
     transcript: Transcript,
+    /// Words to prefer, such as names: the typed side of your own spellings.
+    phrases: Vec<String>,
     models: Box<Models>,
 }
 
@@ -102,7 +104,12 @@ impl Engine {
         let m: &'static Models = unsafe { &*(self.models.as_ref() as *const Models) };
         let t0 = Instant::now();
         let opt = Options { clock: Some(Box::new(move || t0.elapsed().as_secs_f64())), low_cpu: true, ..Default::default() };
-        self.session = Some(Session::new(m, lang, opt)?);
+        let mut s = Session::new(m, lang, opt)?;
+        if !self.phrases.is_empty() {
+            let p: Vec<&str> = self.phrases.iter().map(String::as_str).collect();
+            s.set_context_phrases(&p, 0.0);
+        }
+        self.session = Some(s);
         Ok(())
     }
 }
@@ -121,7 +128,7 @@ pub unsafe extern "system" fn Java_io_github_nkapila6_yapyap_Engine_load(env: En
     match Models::load_file(&asr, &vad) {
         Ok(mut m) => {
             m.set_threads(threads.max(1) as usize);
-            let e = Engine { session: None, transcript: Transcript::default(), models: Box::new(m) };
+            let e = Engine { session: None, transcript: Transcript::default(), phrases: Vec::new(), models: Box::new(m) };
             Box::into_raw(Box::new(e)) as i64
         }
         Err(e) => {
@@ -175,6 +182,27 @@ pub unsafe extern "system" fn Java_io_github_nkapila6_yapyap_Engine_finish(env: 
         e.transcript.apply(ev);
     }
     unsafe { java_string(env, &text(&e.transcript, false)) }
+}
+
+/// `static native void phrases(long engine, String lines)`: words to prefer from the next dictation on, one a line.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_nkapila6_yapyap_Engine_phrases(env: Env, _: *mut c_void, h: i64, lines: JString) {
+    let (Some(e), Some(lines)) = (unsafe { engine(h) }, unsafe { rust_string(env, lines) }) else { return };
+    e.phrases = lines.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+}
+
+/// `static native String edit(String text, String words)`: the voice commands ("new line", "scratch that") and your
+/// own spellings (`words`: "heard=typed" lines) applied to the final words. Starts with U+0001 when the dictation
+/// was only "scratch that": take back the one before.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_nkapila6_yapyap_Engine_edit(env: Env, _: *mut c_void, text: JString, words: JString) -> JString {
+    let text = unsafe { rust_string(env, text) }.unwrap_or_default();
+    let words = unsafe { rust_string(env, words) }.unwrap_or_default();
+    let own: Vec<(String, String)> =
+        words.lines().filter_map(|l| l.split_once('=')).map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).collect();
+    let e = yapyap_core::commands::apply(&text, &own);
+    let out = if e.undo_previous { format!("\u{1}{}", e.text) } else { e.text };
+    unsafe { java_string(env, &out) }
 }
 
 /// `static native void free(long engine)`.

@@ -26,6 +26,11 @@ final class Dictation {
 
         /** How loud the microphone is, about ten times a second while recording (root mean square of the samples). */
         default void level(float rms) {}
+
+        /** The dictation was only "scratch that": take back the one before. */
+        default void undone() {
+            done("");
+        }
     }
 
     /** One dictation's switches. */
@@ -91,6 +96,7 @@ final class Dictation {
                         return;
                     }
                 }
+                Engine.phrases(engine, Words.typed(c));
                 if (!Engine.start(engine, lang)) {
                     fail(r, l, Engine.error());
                     return;
@@ -122,8 +128,14 @@ final class Dictation {
                 }
                 rec.stop();
                 String fin = Engine.finish(engine);
-                final String t = fin == null ? "" : fin;
-                post(r, () -> l.done(t));
+                String edited = Engine.edit(fin == null ? "" : fin, Words.lines(c));
+                if (edited == null) edited = fin == null ? "" : fin;
+                if (edited.startsWith("\u0001")) {
+                    post(r, l::undone);
+                } else {
+                    final String t = edited;
+                    post(r, () -> l.done(t));
+                }
             } catch (SecurityException e) {
                 fail(r, l, "Open yapyap to allow the microphone.");
             } catch (RuntimeException e) {
