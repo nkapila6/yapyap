@@ -1,0 +1,4 @@
+// The Android build tooling is the only plugin. The app itself uses the platform SDK and no libraries.
+plugins {
+    id "com.android.application" version "8.7.3" apply false
+}

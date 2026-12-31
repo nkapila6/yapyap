@@ -1,0 +1,17 @@
+[package]
+name = "yapyap-android"
+version = "0.0.1"
+edition = "2024"
+license = "Apache-2.0"
+description = "The speech recogniser of the yapyap Android keyboard, called from Java through JNI."
+repository = "https://github.com/nkapila6/yapyap"
+publish = false
+
+[lib]
+name = "yapyap"
+crate-type = ["cdylib"]
+
+# The shared core and the same pinned recogniser as the desktop app. The JNI calls are written by hand in lib.rs.
+[dependencies]
+yapyap-core = { path = "../../core" }
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84" }

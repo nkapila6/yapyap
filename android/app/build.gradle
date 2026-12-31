@@ -1,0 +1,43 @@
+plugins {
+    id "com.android.application"
+}
+
+// Release builds are signed with the key in YAPYAP_KEYSTORE (a path) when it is set, so updates install over the
+// last version; otherwise with the debug key of the machine that builds.
+def keystore = System.getenv("YAPYAP_KEYSTORE")
+
+android {
+    namespace "io.github.nkapila6.yapyap"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "io.github.nkapila6.yapyap"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "0.0.1"
+    }
+
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv("YAPYAP_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("YAPYAP_KEY_ALIAS")
+                keyPassword System.getenv("YAPYAP_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
