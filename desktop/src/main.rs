@@ -3,18 +3,20 @@
 mod audio;
 mod config;
 mod engine;
-mod herdr;
+mod integrations;
 mod keys;
-mod langs;
 mod models;
 mod output;
-mod overlay;
 mod recorder;
 mod setup;
 mod toggle;
-mod tui;
-mod tuios;
+mod ui;
 mod util;
+
+// Shorter paths for the modules in folders, and the languages from the shared core.
+use integrations::{herdr, tuios};
+use ui::{overlay, tui};
+use yapyap_core::langs;
 
 use config::Config;
 
