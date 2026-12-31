@@ -1,0 +1,38 @@
+# herdr plugin for yapyap: dictate into the focused pane. Install with
+#   herdr plugin install nkapila6/yapyap/herdr
+# It runs the yapyap on your PATH (install it first: see the README).
+id = "nkapila6.yapyap"
+name = "yapyap"
+version = "0.0.1"
+min_herdr_version = "0.9.0"
+description = "On-device dictation: talk, and the words land in the focused pane"
+platforms = ["linux", "macos", "windows"]
+
+# Start listening; run it again to stop and put the words in the pane (without pressing Enter).
+[[actions]]
+id = "toggle"
+title = "Dictate (start / stop)"
+contexts = ["workspace"]
+command = ["yapyap", "toggle"]
+
+# Stop without typing anything.
+[[actions]]
+id = "cancel"
+title = "Dictate: cancel"
+contexts = ["workspace"]
+command = ["yapyap", "cancel"]
+
+# The popup with live words; Enter puts them in the pane you were in.
+[[actions]]
+id = "popup"
+title = "Dictate in a popup"
+contexts = ["workspace"]
+command = ["yapyap", "herdr-popup"]
+
+[[panes]]
+id = "popup"
+title = "yapyap"
+placement = "popup"
+width = 72
+height = 10
+command = ["yapyap", "popup"]
