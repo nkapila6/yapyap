@@ -102,3 +102,28 @@ pub fn take_last() -> Option<String> {
     let _ = std::fs::remove_file(&p);
     (age.as_secs() < 120 && !text.is_empty()).then_some(text)
 }
+
+/// A short sound: `start` when the microphone is listening, `stop` when it has stopped. macOS only, and never waits.
+pub fn sound(kind: &str) {
+    if cfg!(target_os = "macos") {
+        let file = if kind == "start" { "Tink" } else { "Pop" };
+        let _ = Command::new("afplay")
+            .arg(format!("/System/Library/Sounds/{file}.aiff"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
+
+/// A desktop notification, for when nothing else would show a message (a window-manager key has no terminal).
+pub fn desktop_notify(text: &str) {
+    let quiet = |c: &mut Command| {
+        let _ = c.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    };
+    if cfg!(target_os = "macos") {
+        let esc = text.replace('\\', "\\\\").replace('"', "\\\"");
+        quiet(Command::new("osascript").args(["-e", &format!("display notification \"{esc}\" with title \"yapyap\"")]));
+    } else if !cfg!(windows) {
+        quiet(Command::new("notify-send").args(["yapyap", text]));
+    }
+}
