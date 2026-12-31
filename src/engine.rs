@@ -1,17 +1,103 @@
 //! Speech to text: loads TinyASR and turns 16 kHz audio into words, live.
+//!
+//! With one language there is one pack and nothing to decide. With several, tinylid hears which of them is spoken
+//! (once, at the start of a recording) and the pack that has that language does the rest.
 
 use crate::config::Config;
+use crate::langs;
 use crate::models;
 use tinyasr::{Event, Models, Session, Word};
 
-/// Loads the configured pack, fetching it the first time. `progress` gets download percentages.
-pub fn load(cfg: &Config, progress: &mut dyn FnMut(&str, u32)) -> Result<Models, String> {
-    let asr_name = format!("{}.tzf", cfg.model);
-    let vad = models::ensure("silero_vad.onnx", &cfg.models_url, &mut |p| progress("silero_vad", p))?;
-    let asr = models::ensure(&asr_name, &cfg.models_url, &mut |p| progress(&cfg.model, p))?;
-    let mut m = Models::load_file(&asr, &vad).map_err(|e| format!("{}: {e}", asr.display()))?;
-    m.set_threads(cfg.threads());
-    Ok(m)
+const VAD: &str = "silero_vad.onnx";
+const LID: &str = "tinylid.bin";
+
+/// The files `cfg` needs: the voice detector, tinylid when there is more than one language, and the packs.
+pub fn files(cfg: &Config) -> Result<Vec<String>, String> {
+    let mut v = vec![VAD.to_string()];
+    if cfg.languages.len() > 1 {
+        v.push(LID.to_string());
+    }
+    v.extend(langs::packs_for(&cfg.languages)?.iter().map(|p| format!("{p}.tzf")));
+    Ok(v)
+}
+
+/// Downloads whatever of [`files`] is missing. `progress` gets a label and a percentage.
+pub fn fetch(cfg: &Config, progress: &mut dyn FnMut(&str, u32)) -> Result<(), String> {
+    for f in files(cfg)? {
+        let label = match f.as_str() {
+            VAD => "voice detector",
+            LID => "language detector",
+            pack => pack.strip_suffix(".tzf").unwrap_or(pack),
+        };
+        models::ensure(&f, &cfg.models_url, &mut |p| progress(label, p))?;
+    }
+    Ok(())
+}
+
+/// The packs for the chosen languages, loaded, and tinylid when it is needed.
+pub struct Loaded {
+    langs: Vec<String>,
+    packs: Vec<(&'static str, Models)>,
+    lid: Option<tinyasr::lid::Model>,
+}
+
+/// Loads what [`fetch`] downloaded (fetching anything still missing).
+pub fn load(cfg: &Config) -> Result<Loaded, String> {
+    fetch(cfg, &mut |_, _| {})?;
+    let dir = models::dir();
+    let vad = dir.join(VAD);
+    let mut packs = Vec::new();
+    for p in langs::packs_for(&cfg.languages)? {
+        let asr = dir.join(format!("{p}.tzf"));
+        let mut m = Models::load_file(&asr, &vad).map_err(|e| format!("{}: {e}", asr.display()))?;
+        m.set_threads(cfg.threads());
+        packs.push((p, m));
+    }
+    let lid = if cfg.languages.len() > 1 {
+        let read = |p: std::path::PathBuf| std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()));
+        let mut l = tinyasr::lid::Model::from_bytes(&read(dir.join(LID))?).map_err(|e| format!("{LID}: {e}"))?;
+        l.set_vad(&read(vad)?).map_err(|e| format!("{LID}: {e}"))?;
+        Some(l)
+    } else {
+        None
+    };
+    Ok(Loaded { langs: cfg.languages.clone(), packs, lid })
+}
+
+impl Loaded {
+    /// The language when only one was chosen.
+    pub fn single(&self) -> Option<&str> {
+        match self.langs.as_slice() {
+            [one] => Some(one),
+            _ => None,
+        }
+    }
+
+    /// Which chosen language `audio` (mono 16 kHz) is in, and how sure (0..1). None: no speech heard yet.
+    pub fn detect(&self, audio: &[f32]) -> Option<(String, f32)> {
+        if let Some(one) = self.single() {
+            return Some((one.to_string(), 1.0));
+        }
+        let cands: Vec<&str> = self.langs.iter().map(String::as_str).collect();
+        self.lid.as_ref()?.detect(audio, &cands)
+    }
+
+    /// A recognition session for `lang`, from the pack that has it.
+    pub fn session(&self, lang: &str, cfg: &Config) -> Result<Session<'_>, String> {
+        let base = lang.split('-').next().unwrap_or(lang);
+        let (_, m) = self
+            .packs
+            .iter()
+            .find(|(p, _)| langs::pack_langs(p).any(|c| c == lang || c == base))
+            .ok_or_else(|| format!("no downloaded pack has {lang:?}"))?;
+        let opt = tinyasr::Options { beam: cfg.beam.max(1), ..Default::default() };
+        let mut s = Session::new(m, lang, opt)?;
+        if !cfg.hotwords.is_empty() {
+            let h: Vec<&str> = cfg.hotwords.iter().map(String::as_str).collect();
+            s.set_context_phrases(&h, 0.0);
+        }
+        Ok(s)
+    }
 }
 
 /// The text so far: words that are final, and words that may still change.
@@ -49,7 +135,6 @@ impl Transcript {
     pub fn final_text(&self) -> String {
         join(&self.done)
     }
-
 }
 
 pub fn join(words: &[Word]) -> String {
@@ -63,26 +148,17 @@ pub fn join(words: &[Word]) -> String {
     s.trim().to_string()
 }
 
-pub fn session<'m>(m: &'m Models, cfg: &Config) -> Result<Session<'m>, String> {
-    let opt = tinyasr::Options { beam: cfg.beam.max(1), ..Default::default() };
-    let mut s = Session::new(m, &cfg.language, opt)?;
-    if !cfg.hotwords.is_empty() {
-        let h: Vec<&str> = cfg.hotwords.iter().map(String::as_str).collect();
-        s.set_context_phrases(&h, 0.0);
-    }
-    Ok(s)
-}
-
-/// Transcribes a WAV file (any rate, any channels).
-pub fn transcribe_wav(m: &Models, cfg: &Config, path: &str) -> Result<String, String> {
+/// Transcribes a WAV file (any rate, any channels). Returns the language and the words.
+pub fn transcribe_wav(m: &Loaded, cfg: &Config, path: &str) -> Result<(String, String), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let (mono, rate) = crate::util::read_wav(&bytes).map_err(|e| format!("{path}: {e}"))?;
     let pcm = crate::audio::Resampler::new(rate).push(&mono);
-    let mut s = session(m, cfg)?;
+    let (lang, _) = m.detect(&pcm).ok_or_else(|| format!("{path}: no speech heard"))?;
+    let mut s = m.session(&lang, cfg)?;
     let mut t = Transcript::default();
     for chunk in pcm.chunks(16_000) {
         t.apply(s.push(chunk));
     }
     t.apply(s.finish());
-    Ok(t.final_text())
+    Ok((lang, t.final_text()))
 }
