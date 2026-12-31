@@ -93,8 +93,10 @@ impl Loaded {
             .ok_or_else(|| format!("no downloaded pack has {lang:?}"))?;
         let opt = tinyasr::Options { beam: cfg.beam.max(1), ..Default::default() };
         let mut s = Session::new(m, lang, opt)?;
-        if !cfg.hotwords.is_empty() {
-            let h: Vec<&str> = cfg.hotwords.iter().map(String::as_str).collect();
+        let own = crate::config::own_words(cfg);
+        let mut h: Vec<&str> = cfg.hotwords.iter().map(String::as_str).collect();
+        h.extend(own.iter().map(|(_, typed)| typed.as_str()));
+        if !h.is_empty() {
             s.set_context_phrases(&h, 0.0);
         }
         Ok(s)

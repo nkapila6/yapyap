@@ -27,6 +27,16 @@ pub struct Config {
     pub beam: usize,
     /// Where the model files come from. Change it to use a mirror.
     pub models_url: String,
+    /// The accent colour, as in the Android app: coral, violet, teal, blue, amber or graphite.
+    pub color: String,
+    /// A short sound when listening starts, when it stops, and when it is cancelled.
+    pub sounds: bool,
+    /// The key `yapyap listen` waits for, such as `ctrl+alt+y` or `cmd+shift+y`.
+    pub hotkey: String,
+    /// Count words, days and languages for `yapyap stats` (numbers only, never the words).
+    pub stats: bool,
+    /// Your own spellings, `"heard=typed"`, such as `"yap yap=yapyap"`. The typed side is also a hotword.
+    pub words: Vec<String>,
 }
 
 impl Default for Config {
@@ -41,6 +51,11 @@ impl Default for Config {
             threads: 0,
             beam: tinyasr::DEFAULT_BEAM,
             models_url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models".into(),
+            color: "coral".into(),
+            sounds: true,
+            hotkey: if cfg!(target_os = "macos") { "cmd+shift+space" } else { "ctrl+alt+y" }.into(),
+            stats: true,
+            words: Vec::new(),
         }
     }
 }
@@ -86,10 +101,46 @@ impl Config {
                 "threads" => c.threads = number(v).map_err(at)?,
                 "beam" => c.beam = number(v).map_err(at)?,
                 "models_url" => c.models_url = string(v).map_err(at)?,
+                "color" | "colour" => {
+                    c.color = string(v).map_err(at)?.to_lowercase();
+                    if !crate::theme::COLORS.iter().any(|(n, _)| *n == c.color) {
+                        let names: Vec<&str> = crate::theme::COLORS.iter().map(|(n, _)| *n).collect();
+                        return Err(at(format!("color is one of {}", names.join(", "))));
+                    }
+                }
+                "sounds" => c.sounds = boolean(v).map_err(at)?,
+                "hotkey" => {
+                    c.hotkey = string(v).map_err(at)?.to_lowercase();
+                    crate::hotkey::parse(&c.hotkey).map_err(at)?;
+                }
+                "stats" => c.stats = boolean(v).map_err(at)?,
+                "words" => {
+                    c.words = list(v).map_err(at)?;
+                    if let Some(w) = c.words.iter().find(|w| !w.contains('=')) {
+                        return Err(at(format!("words: {w:?} needs the form \"heard=typed\"")));
+                    }
+                }
                 _ => return Err(at(format!("unknown setting {k:?}"))),
             }
         }
         Ok(c)
+    }
+
+    /// Saves one setting in the config file, keeping every other line as it is, after checking it reads back.
+    pub fn save_key(key: &str, value: &str) -> Result<PathBuf, String> {
+        let path = Self::path();
+        let old = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let new = with_key(&old, key, value, &[]);
+        Self::parse(&new)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(&path, new).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
     }
 
     /// Saves `languages` in the config file, keeping every other line as it is.
@@ -274,4 +325,9 @@ mod tests {
         assert_eq!(c.languages, ["hi", "en"]);
         assert!(c.submit);
     }
+}
+
+/// The `words` setting as (heard, typed) pairs.
+pub fn own_words(cfg: &Config) -> Vec<(String, String)> {
+    cfg.words.iter().filter_map(|w| w.split_once('=')).map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).collect()
 }

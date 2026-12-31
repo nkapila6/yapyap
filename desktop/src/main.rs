@@ -3,12 +3,15 @@
 mod audio;
 mod config;
 mod engine;
+mod hotkey;
 mod integrations;
 mod keys;
 mod models;
 mod output;
 mod recorder;
 mod setup;
+mod stats;
+mod theme;
 mod toggle;
 mod ui;
 mod util;
@@ -34,11 +37,20 @@ USAGE
                                     window (--terminal=NAME for another); Enter goes back to the app
                                     you were in and types the words there (they are also copied).
   yapyap type [TEXT]                 Type TEXT, or the popup's last words, into the focused app.
+  yapyap listen [--hold]             Stay in the background and dictate with one key from any app
+                                    (ctrl+alt+y; cmd+shift+space on macOS): press to start, again
+                                    to stop. --hold: push-to-talk, hold the key while you talk.
   yapyap toggle                      No window: the first run records, the next one stops and types
                                     the words where you were.
                                     In tuios the dock shows the live words.
   yapyap stop | cancel               Finish or drop a running toggle recording.
   yapyap paste                       Press the paste shortcut in the focused app.
+  yapyap stats                       Your words, streak, last two weeks and languages.
+  yapyap color [NAME]                The accent: coral, violet, teal, blue, amber or graphite.
+  yapyap hotkey [KEYS]               The key for `listen`, such as ctrl+alt+y or f9.
+  yapyap sounds on|off               The chimes when listening starts and stops.
+  yapyap words [add HEARD=TYPED | remove HEARD]
+                                    Your own spellings: \"yap yap=yapyap\" types yapyap.
   yapyap transcribe FILE.wav         Print the words in a WAV file.
   yapyap languages                   List the languages; * marks yours.
   yapyap languages hi en             Speak these (any number), and download what they need.
@@ -54,7 +66,13 @@ CONFIG
   A flat TOML file; `yapyap config` prints its path. Every key is optional:
     languages = [\"hi\", \"en\"]   hotwords = [\"tuios\", \"Claude\"]   device = \"\"
     max_seconds = 300   submit = false   target = \"start\"
+    color = \"coral\"   sounds = true   hotkey = \"ctrl+alt+y\"   stats = true
+    words = [\"yap yap=yapyap\"]
   With more than one language, each recording works out which one you speak.
+
+SAY
+  \"new line\", \"new paragraph\", \"full stop\" or \"period\", \"comma\", \"question mark\",
+  \"exclamation mark\", \"colon\", \"semicolon\", and \"scratch that\" to drop the last sentence.
 ";
 
 fn main() {
@@ -105,6 +123,81 @@ fn main() {
                 keys::type_text(&text)
             }
             "toggle" => toggle::toggle(&cfg()?),
+            "listen" => hotkey::listen(&cfg()?, flag("--hold")),
+            "stats" => {
+                stats::print();
+                Ok(())
+            }
+            "color" | "colour" if pos.len() > 1 => {
+                let path = Config::save_key("color", &format!("{:?}", pos[1].to_lowercase()))?;
+                let (r, g, b) = theme::named(&pos[1]);
+                eprintln!("\x1b[38;2;{r};{g};{b}m●\x1b[0m {} (saved in {})", pos[1].to_lowercase(), path.display());
+                Ok(())
+            }
+            "color" | "colour" => {
+                let now = Config::load()?.color;
+                for (n, (r, g, b)) in theme::COLORS {
+                    println!("\x1b[38;2;{r};{g};{b}m●\x1b[0m {n}{}", if n == now { "  (yours)" } else { "" });
+                }
+                println!("\nPick one with `yapyap color teal`.");
+                Ok(())
+            }
+            "hotkey" if pos.len() > 1 => {
+                let keys = pos[1..].join("+").to_lowercase();
+                let path = Config::save_key("hotkey", &format!("{keys:?}"))?;
+                eprintln!("hotkey: {keys} (saved in {}); restart `yapyap listen` to use it", path.display());
+                Ok(())
+            }
+            "hotkey" => {
+                println!("{}", Config::load()?.hotkey);
+                Ok(())
+            }
+            "sounds" => {
+                let on = match pos.get(1).map(String::as_str) {
+                    Some("on") => true,
+                    Some("off") => false,
+                    _ => return Err("say `yapyap sounds on` or `yapyap sounds off`".into()),
+                };
+                let path = Config::save_key("sounds", if on { "true" } else { "false" })?;
+                eprintln!("sounds {} (saved in {})", if on { "on" } else { "off" }, path.display());
+                if on {
+                    output::sound("start");
+                    output::sounds_done();
+                }
+                Ok(())
+            }
+            "words" => {
+                let mut words = Config::load()?.words;
+                let heard_of = |w: &str| w.split('=').next().unwrap_or("").trim().to_lowercase();
+                let rest = pos.get(2..).map(|r| r.join(" ")).unwrap_or_default();
+                match pos.get(1).map(String::as_str) {
+                    Some("add") if rest.contains('=') => {
+                        let heard = heard_of(&rest);
+                        words.retain(|x| heard_of(x) != heard);
+                        words.push(rest.trim().to_string());
+                    }
+                    Some("remove") if !rest.is_empty() => {
+                        let heard = heard_of(&rest);
+                        words.retain(|x| heard_of(x) != heard);
+                    }
+                    None => {
+                        if words.is_empty() {
+                            println!("No words of your own yet. Add one: yapyap words add \"yap yap=yapyap\"");
+                        }
+                        for w in &words {
+                            let (a, b) = w.split_once('=').unwrap_or((w, w));
+                            println!("{:<20} → {}", a.trim(), b.trim());
+                        }
+                        return Ok(());
+                    }
+                    _ => return Err("use `yapyap words add HEARD=TYPED` or `yapyap words remove HEARD`".into()),
+                }
+                let list = format!("[{}]", words.iter().map(|w| format!("{w:?}")).collect::<Vec<_>>().join(", "));
+                let path = Config::save_key("words", &list)?;
+                eprintln!("{} words of your own (saved in {})", words.len(), path.display());
+                Ok(())
+            }
+
             "stop" | "cancel" => {
                 if !toggle::running() {
                     return Err("nothing is recording".into());
@@ -235,14 +328,27 @@ fn popup(cfg: &Config, copy: bool, paste: bool, child: bool) -> Result<(), Strin
     }
     let _done = Done(child);
     let names: Vec<&str> = cfg.languages.iter().map(|c| langs::name(c).unwrap_or(c)).collect();
+    let mut heard_lang = String::new();
     let text = {
         let ui = std::cell::RefCell::new(tui::Popup::new(names.join(" / ")));
-        recorder::record(cfg, &mut || ui.borrow_mut().next(), &mut |s| ui.borrow_mut().show(s))?
+        recorder::record(cfg, &mut || ui.borrow_mut().next(), &mut |s| {
+            if let recorder::Show::Live { lang, .. } = &s {
+                if !lang.is_empty() && heard_lang != *lang {
+                    heard_lang = lang.to_string();
+                }
+            }
+            ui.borrow_mut().show(s)
+        })?
         // the popup drops here and gives the terminal back
     };
     let Some(text) = text.filter(|t| !t.is_empty()) else {
         return Ok(());
     };
+    let text = yapyap_core::commands::apply(&text, &config::own_words(cfg)).text;
+    if text.is_empty() {
+        return Ok(());
+    }
+    stats::count(cfg, &text, &heard_lang);
     if let Some(t) = output::tuios_target() {
         return tuios::send_text(t.session.as_deref(), Some(&t.pane), &text, cfg.submit);
     }

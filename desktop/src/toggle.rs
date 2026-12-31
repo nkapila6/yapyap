@@ -114,6 +114,8 @@ fn record(cfg: &Config) -> Result<(), String> {
     // A floating card with the live words (also in tuios, beside the dock cell), where the system has one.
     let mut overlay = if to_term { None } else { crate::overlay::Overlay::open() };
     let mut sounded = false;
+    let mut heard_lang = String::new();
+    let mut levels = vec![0.0f32; 16];
     let mut shown = Instant::now() - Duration::from_secs(1);
     let mut show = |s: Show| {
         // A sound once the microphone is on and when it stops, so a key with no window still says what it does.
@@ -128,6 +130,11 @@ fn record(cfg: &Config) -> Result<(), String> {
         if matches!(s, Show::Finishing) {
             output::sound("stop");
         }
+        if let Show::Live { lang, .. } = &s {
+            if !lang.is_empty() && heard_lang != *lang {
+                heard_lang = lang.to_string();
+            }
+        }
         if let Some(o) = overlay.as_mut() {
             o.pump();
             if shown.elapsed() >= Duration::from_millis(100) || matches!(s, Show::Finishing) {
@@ -135,9 +142,12 @@ fn record(cfg: &Config) -> Result<(), String> {
                 let (status, words) = match &s {
                     Show::Download(what, p) => (format!("⇣ fetching {what} (once)  {p}%"), String::new()),
                     Show::Loading => ("● listening   loading the model, keep talking".to_string(), String::new()),
-                    Show::Live { secs, lang, done, open, .. } => {
+                    Show::Live { secs, lang, done, open, level } => {
                         let name = crate::langs::name(lang).unwrap_or(lang);
-                        let head = format!("● listening  {}:{:02}   {name}", *secs as u32 / 60, *secs as u32 % 60);
+                        levels.remove(0);
+                        levels.push(crate::theme::spread(*level));
+                        let wave = crate::theme::wave(&levels, 1).concat();
+                        let head = format!("{wave}  {}:{:02}   {name}", *secs as u32 / 60, *secs as u32 % 60);
                         let words = format!("{done} {open}").trim().to_string();
                         (head, if words.is_empty() { "say something…".into() } else { words })
                     }
@@ -183,8 +193,13 @@ fn record(cfg: &Config) -> Result<(), String> {
     drop(show);
     drop(overlay); // gone before the words are typed
     let Some(text) = result? else {
+        output::sound("cancel");
+        output::sounds_done();
         return Ok(());
     };
+    let edited = yapyap_core::commands::apply(&text, &crate::config::own_words(cfg));
+    let text = edited.text;
+    crate::stats::count(cfg, &text, &heard_lang);
     if to_term {
         eprintln!();
     }
@@ -211,5 +226,7 @@ fn record(cfg: &Config) -> Result<(), String> {
         return Ok(());
     }
     // A window-manager key: focus never moved, so type right where you were.
-    output::type_or_copy(&text)
+    let typed = output::type_or_copy(&text);
+    output::sounds_done();
+    typed
 }
