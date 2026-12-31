@@ -3,6 +3,7 @@
 mod audio;
 mod config;
 mod engine;
+mod langs;
 mod models;
 mod output;
 mod recorder;
@@ -13,6 +14,8 @@ mod util;
 
 use config::Config;
 
+const INSTALL_URL: &str = "https://raw.githubusercontent.com/nkapila6/yapyap/main/install.sh";
+
 const HELP: &str = "\
 yapyap: on-device dictation with Telegram's TinyASR. Nothing leaves your machine.
 
@@ -20,27 +23,52 @@ USAGE
   yapyap popup [--print] [--paste]   Terminal popup: live words, Enter to finish, Esc to cancel.
                                     In tuios the words are typed into the pane you came from;
                                     elsewhere they are copied (--print: to stdout, --paste: and pasted).
-  yapyap popup --gui                 The same in a native window (builds with --features gui).
   yapyap toggle                      No window: the first run records, the next one stops and pastes.
                                     In tuios the dock shows the live words.
   yapyap stop | cancel               Finish or drop a running toggle recording.
   yapyap paste                       Press the paste shortcut in the focused app.
   yapyap transcribe FILE.wav         Print the words in a WAV file.
-  yapyap fetch [PACK]                Download a language pack now (default: the configured one).
-  yapyap models                      List the language packs.
+  yapyap languages                   List the languages; * marks yours.
+  yapyap languages hi en             Speak these (any number), and download what they need.
+  yapyap fetch [CODE...]             Download the models for your languages (or these) now.
+  yapyap update                      Install the latest release over this one.
   yapyap devices                     List microphones.
   yapyap config                      Show the config file and the settings in use.
 
+  --lang CODE                        For popup, toggle and transcribe: this language only, this once.
+
 CONFIG
   A flat TOML file; `yapyap config` prints its path. Every key is optional:
-    model = \"en-es-it-pt\"     language = \"en\"     hotwords = [\"tuios\", \"Claude\"]
-    device = \"\"               max_seconds = 300    submit = false   target = \"start\"
+    languages = [\"hi\", \"en\"]   hotwords = [\"tuios\", \"Claude\"]   device = \"\"
+    max_seconds = 300   submit = false   target = \"start\"
+  With more than one language, each recording works out which one you speak.
 ";
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let flag = |f: &str| args.iter().any(|a| a == f);
-    let cmd = args.iter().find(|a| !a.starts_with("--")).map(String::as_str).unwrap_or("help");
+    let mut pos: Vec<String> = Vec::new();
+    let mut flags: Vec<String> = Vec::new();
+    let mut lang: Option<String> = None;
+    let mut it = std::env::args().skip(1);
+    while let Some(a) = it.next() {
+        if a == "--lang" {
+            lang = it.next();
+        } else if let Some(v) = a.strip_prefix("--lang=") {
+            lang = Some(v.to_string());
+        } else if a.starts_with("--") {
+            flags.push(a);
+        } else {
+            pos.push(a);
+        }
+    }
+    let flag = |f: &str| flags.iter().any(|a| a == f);
+    let cmd = pos.first().map(String::as_str).unwrap_or("help");
+    let cfg = || -> Result<Config, String> {
+        let mut c = Config::load()?;
+        if let Some(l) = &lang {
+            c.languages = vec![l.clone()];
+        }
+        Ok(c)
+    };
     let result = (|| -> Result<(), String> {
         match cmd {
             "help" | "-h" => {
@@ -51,9 +79,9 @@ fn main() {
                 println!("yapyap {} (tinyasr {})", env!("CARGO_PKG_VERSION"), tinyasr::version());
                 Ok(())
             }
-            "popup" if flag("--gui") => Err("this yapyap was built without the native window; build it with --features gui".into()),
-            "popup" => popup(&Config::load()?, flag("--print"), flag("--paste")),
-            "toggle" => toggle::toggle(&Config::load()?),
+            "popup" if flag("--gui") => Err("there is no native window yet; run `yapyap popup` in a terminal".into()),
+            "popup" => popup(&cfg()?, flag("--print"), flag("--paste")),
+            "toggle" => toggle::toggle(&cfg()?),
             "stop" | "cancel" => {
                 if !toggle::running() {
                     return Err("nothing is recording".into());
@@ -66,31 +94,59 @@ fn main() {
             }
             "paste" => output::paste(),
             "transcribe" => {
-                let file = args.iter().filter(|a| !a.starts_with("--")).nth(1).ok_or("give a WAV file")?;
-                let cfg = Config::load()?;
-                let m = engine::load(&cfg, &mut |what, p| eprint!("\rfetching {what}: {p}%   "))?;
-                println!("{}", engine::transcribe_wav(&m, &cfg, file)?);
+                let file = pos.get(1).ok_or("give a WAV file")?;
+                let cfg = cfg()?;
+                engine::fetch(&cfg, &mut progress)?;
+                let m = engine::load(&cfg)?;
+                let (l, text) = engine::transcribe_wav(&m, &cfg, file)?;
+                if cfg.languages.len() > 1 {
+                    eprintln!("({})", langs::name(&l).unwrap_or(&l));
+                }
+                println!("{text}");
+                Ok(())
+            }
+            "languages" | "language" | "langs" if pos.len() > 1 => {
+                let chosen: Vec<String> = pos[1..].iter().flat_map(|a| a.split(',')).filter(|s| !s.is_empty()).map(str::to_lowercase).collect();
+                langs::packs_for(&chosen)?; // check the codes before saving
+                let path = Config::save_languages(&chosen)?;
+                let names: Vec<&str> = chosen.iter().map(|c| langs::name(c).unwrap_or(c)).collect();
+                eprintln!("languages: {} (saved in {})", names.join(", "), path.display());
+                let mut c = Config::load()?;
+                c.languages = chosen;
+                engine::fetch(&c, &mut progress)?;
+                eprintln!("ready");
+                Ok(())
+            }
+            "languages" | "language" | "langs" if flag("--current") => {
+                println!("{}", Config::load()?.languages.join(" "));
+                Ok(())
+            }
+            "languages" | "language" | "langs" => {
+                let mine = Config::load().map(|c| c.languages).unwrap_or_default();
+                let cells: Vec<String> = langs::NAMES
+                    .iter()
+                    .map(|(c, n)| format!("{} {c:<4}{n}", if mine.iter().any(|m| m == c) { '*' } else { ' ' }))
+                    .collect();
+                let rows = cells.len().div_ceil(3);
+                for r in 0..rows {
+                    let line: Vec<String> = (0..3).filter_map(|col| cells.get(col * rows + r)).map(|s| format!("{s:<22}")).collect();
+                    println!("{}", line.join("").trim_end());
+                }
+                println!("\nChoose with `yapyap languages hi en` (any number). Models download once, 30-40 MB a pack.");
                 Ok(())
             }
             "fetch" => {
-                let mut cfg = Config::load()?;
-                if let Some(p) = args.iter().filter(|a| !a.starts_with("--")).nth(1) {
-                    cfg.model = p.clone();
+                let mut c = cfg()?;
+                if pos.len() > 1 {
+                    c.languages = pos[1..].iter().map(|s| s.to_lowercase()).collect();
                 }
-                for name in ["silero_vad.onnx".to_string(), format!("{}.tzf", cfg.model)] {
-                    let path = models::ensure(&name, &cfg.models_url, &mut |p| eprint!("\r{name}: {p}%   "))?;
-                    eprintln!("\r{name}: {}", path.display());
-                }
-                Ok(())
-            }
-            "models" => {
-                let dir = models::dir();
-                for (p, size) in models::packs() {
-                    let have = if dir.join(format!("{p}.tzf")).is_file() { "  (downloaded)" } else { "" };
-                    println!("{p:<22} {:>3} MB{have}", size / 1_000_000);
+                engine::fetch(&c, &mut progress)?;
+                for f in engine::files(&c)? {
+                    eprintln!("{}", models::dir().join(f).display());
                 }
                 Ok(())
             }
+            "update" => update(),
             "devices" => {
                 for d in audio::list()? {
                     println!("{d}");
@@ -114,10 +170,18 @@ fn main() {
     }
 }
 
+/// Download progress on one line of stderr.
+fn progress(what: &str, pct: u32) {
+    eprint!("\r{what}: {pct}%   ");
+    if pct >= 100 {
+        eprintln!();
+    }
+}
+
 fn popup(cfg: &Config, print: bool, paste: bool) -> Result<(), String> {
-    let label = format!("{} · {}", cfg.language, cfg.model);
+    let names: Vec<&str> = cfg.languages.iter().map(|c| langs::name(c).unwrap_or(c)).collect();
     let text = {
-        let ui = std::cell::RefCell::new(tui::Popup::new(label));
+        let ui = std::cell::RefCell::new(tui::Popup::new(names.join(" / ")));
         recorder::record(cfg, &mut || ui.borrow_mut().next(), &mut |s| ui.borrow_mut().show(s))?
         // the popup drops here and gives the terminal back
     };
@@ -129,4 +193,21 @@ fn popup(cfg: &Config, print: bool, paste: bool) -> Result<(), String> {
         return Ok(());
     }
     output::deliver(&text, cfg.submit, paste).map(|_| ())
+}
+
+/// Runs the install script again into the folder this binary is in, keeping the chosen languages.
+fn update() -> Result<(), String> {
+    if cfg!(windows) {
+        return Err("on Windows, download the latest zip from https://github.com/nkapila6/yapyap/releases/latest".into());
+    }
+    let exe = std::env::current_exe().map_err(|e| format!("where is this yapyap? {e}"))?;
+    let dir = exe.parent().ok_or("where is this yapyap?")?;
+    let status = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("curl -fsSL {INSTALL_URL} | sh"))
+        .env("YAPYAP_INSTALL_DIR", dir)
+        .env("YAPYAP_LANGUAGES", "keep")
+        .status()
+        .map_err(|e| format!("could not run sh: {e}"))?;
+    if status.success() { Ok(()) } else { Err("the update failed (see above)".into()) }
 }
