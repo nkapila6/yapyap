@@ -160,7 +160,10 @@ impl Popup {
                 let spin = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'][(t * 12.0) as usize % 10];
                 line(format!("{pulse}●{RESET} listening  {DIM}{spin} loading model, keep talking{RESET}"));
             }
-            Show::Live { secs, level, done, open } => {
+            Show::Live { secs, level, lang, done, open } => {
+                if !lang.is_empty() {
+                    self.label = crate::langs::name(lang).unwrap_or(lang).to_string();
+                }
                 self.levels.remove(0);
                 self.levels.push(level.max(self.peak));
                 self.peak = 0.0;
@@ -175,6 +178,7 @@ impl Popup {
                 line(format!("{head}{}{CORAL}{meter}{RESET}", " ".repeat(pad)));
                 line(String::new());
                 let text = match (done.is_empty(), open.is_empty()) {
+                    (true, true) if lang.is_empty() => format!("{DIM}say something… (working out the language){RESET}"),
                     (true, true) => format!("{DIM}say something…{RESET}"),
                     _ => {
                         // Final words plain, words that may still change dim; keep the last three lines.
