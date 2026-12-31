@@ -79,23 +79,24 @@ alt-9 = 'exec-and-forget /Users/you/.local/bin/yapyap toggle --lang en'
 alt-8 = 'exec-and-forget /Users/you/.local/bin/yapyap toggle --lang hi'
 ```
 
-To see the words while you talk, open the popup in a small floating terminal instead. When you press Enter the window
-closes, focus goes back where you were, and `yapyap type` types the words into that field. With Ghostty (any terminal
-works):
+To see the words while you talk, use `yapyap popup --window`: it remembers the app you are in, opens the popup in a
+small Ghostty window, and when you press Enter goes back to that app and types the words into its field. They are on
+the clipboard too. `--terminal=kitty` (or WezTerm, Alacritty) uses another terminal.
 
 ```toml
 # Rift
-"Alt + Shift + 9" = { exec = ["sh", "-c", "open -nWa Ghostty --args --title=yapyap -e /Users/you/.local/bin/yapyap popup && /Users/you/.local/bin/yapyap type"] }
+"Alt + Shift + 9" = { exec = ["/Users/you/.local/bin/yapyap", "popup", "--window"] }
 
 # AeroSpace
-alt-shift-9 = 'exec-and-forget sh -c "open -nWa Ghostty --args --title=yapyap -e ~/.local/bin/yapyap popup && ~/.local/bin/yapyap type"'
+alt-shift-9 = 'exec-and-forget /Users/you/.local/bin/yapyap popup --window'
 
 [[on-window-detected]]
 if.window-title-regex-substring = 'yapyap'
 run = 'layout floating'
 ```
 
-In Rift, add a rule that floats windows titled `yapyap`.
+In Rift, add a rule that floats windows titled `yapyap`. Errors from a hotkey show as a notification and go to
+`yapyap.log` in the state folder (`yapyap config` prints where).
 
 On macOS, allow the microphone the first time, for the app that runs yapyap (Rift or AeroSpace for a hotkey, your
 terminal otherwise). Typing the words needs Accessibility for that same app, which a window manager already has
