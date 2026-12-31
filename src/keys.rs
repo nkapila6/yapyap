@@ -4,6 +4,14 @@
 //! `wtype` (Wayland) or `xdotool` (X11) tool.
 
 /// Types `text` into whatever has the keyboard focus.
+/// Whether this system lets yapyap type into other apps. With `ask`, macOS shows its permission prompt.
+pub fn ready(ask: bool) -> Result<(), String> {
+    imp::ready(ask)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+pub use imp::tool;
+
 pub fn type_text(text: &str) -> Result<(), String> {
     let text = text.replace(['\r', '\n'], " ");
     if text.is_empty() {
@@ -71,6 +79,17 @@ mod imp {
         }
     }
 
+    /// Whether macOS lets this app type; with `ask`, shows its "allow Accessibility" prompt when it does not.
+    pub fn ready(ask: bool) -> Result<(), String> {
+        if unsafe { AXIsProcessTrusted() } {
+            return Ok(());
+        }
+        if ask {
+            ask_for_accessibility();
+        }
+        Err("Accessibility is not allowed".into())
+    }
+
     pub fn type_text(text: &str) -> Result<(), String> {
         // Without Accessibility the events are dropped without an error, so ask first.
         if !unsafe { AXIsProcessTrusted() } {
@@ -132,6 +151,11 @@ mod imp {
         fn SendInput(n: u32, inputs: *const Input, size: i32) -> u32;
     }
 
+    /// Windows needs no permission to type (only an admin window in front refuses the keystrokes).
+    pub fn ready(_ask: bool) -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn type_text(text: &str) -> Result<(), String> {
         for chunk in super::utf16_chunks(text, 64) {
             let inputs: Vec<Input> = chunk
@@ -156,6 +180,18 @@ mod imp {
 #[cfg(not(any(target_os = "macos", windows)))]
 mod imp {
     use std::process::Command;
+
+    /// The tool that types for yapyap: wtype on Wayland, xdotool on X11.
+    pub fn tool() -> &'static str {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() { "wtype" } else { "xdotool" }
+    }
+
+    /// Whether that tool is installed.
+    pub fn ready(_ask: bool) -> Result<(), String> {
+        let found = std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(tool()).is_file()));
+        if found { Ok(()) } else { Err(format!("{} is not installed", tool())) }
+    }
 
     pub fn type_text(text: &str) -> Result<(), String> {
         let ok = |c: &mut Command| c.status().map(|s| s.success()).unwrap_or(false);
