@@ -160,14 +160,17 @@ mod imp {
                 let content: Id = msg!(panel, "contentView"; Id);
                 let _: () = msg!(content, "setWantsLayer:", true => bool; ());
                 let layer: Id = msg!(content, "layer"; Id);
-                let bg: Id = msg!(cls("NSColor"), "colorWithCalibratedWhite:alpha:", 0.09f64 => f64, 0.94f64 => f64; Id);
+                let (br, bgg, bb) = crate::theme::BG;
+                let bg: Id = msg!(cls("NSColor"), "colorWithCalibratedRed:green:blue:alpha:", br as f64 / 255.0 => f64,
+                    bgg as f64 / 255.0 => f64, bb as f64 / 255.0 => f64, 0.96f64 => f64; Id);
                 let cg: Id = msg!(bg, "CGColor"; Id);
                 let _: () = msg!(layer, "setBackgroundColor:", cg => Id; ());
                 let _: () = msg!(layer, "setCornerRadius:", 14.0f64 => f64; ());
 
                 let status: Id = msg!(cls("NSTextField"), "labelWithString:", nsstring("● listening") => Id; Id);
-                let coral: Id = msg!(cls("NSColor"), "colorWithCalibratedRed:green:blue:alpha:", 0.886f64 => f64,
-                    0.294f64 => f64, 0.29f64 => f64, 1.0f64 => f64; Id);
+                let (ar, ag, ab) = crate::theme::accent();
+                let coral: Id = msg!(cls("NSColor"), "colorWithCalibratedRed:green:blue:alpha:", ar as f64 / 255.0 => f64,
+                    ag as f64 / 255.0 => f64, ab as f64 / 255.0 => f64, 1.0f64 => f64; Id);
                 let bold: Id = msg!(cls("NSFont"), "boldSystemFontOfSize:", 13.0f64 => f64; Id);
                 let _: () = msg!(status, "setTextColor:", coral => Id; ());
                 let _: () = msg!(status, "setFont:", bold => Id; ());
@@ -320,8 +323,11 @@ mod imp {
         }
     }
 
-    const BG: u32 = 0x0020_1E1E; // COLORREF is 0x00BBGGRR
-    const CORAL: u32 = 0x004A_4BE2;
+    // COLORREF is 0x00BBGGRR.
+    fn colorref((r, g, b): (u8, u8, u8)) -> u32 {
+        (b as u32) << 16 | (g as u32) << 8 | r as u32
+    }
+    const BG: u32 = 0x001D_1818;
     const WHITE: u32 = 0x00FF_FFFF;
     const STATUS_ID: isize = 1;
     const TEXT_ID: isize = 2;
@@ -337,7 +343,7 @@ mod imp {
         unsafe {
             match m {
                 WM_CTLCOLORSTATIC => {
-                    let color = if GetDlgCtrlID(l) as isize == STATUS_ID { CORAL } else { WHITE };
+                    let color = if GetDlgCtrlID(l) as isize == STATUS_ID { colorref(crate::theme::accent()) } else { WHITE };
                     SetTextColor(w as isize, color);
                     SetBkColor(w as isize, BG);
                     BRUSH.load(Ordering::Relaxed)
@@ -586,8 +592,11 @@ mod imp {
     const W: u32 = 560;
     const H: u32 = 80; // with one line of words
     const LINE: u32 = 24;
-    const BG: c_ulong = 0x1E1E20;
-    const CORAL: c_ulong = 0xE24B4A;
+    const BG: c_ulong = 0x18181D;
+    fn accent() -> c_ulong {
+        let (r, g, b) = crate::theme::accent();
+        (r as c_ulong) << 16 | (g as c_ulong) << 8 | b as c_ulong
+    }
     const WHITE: c_ulong = 0xFFFFFF;
 
     impl Overlay {
@@ -641,7 +650,7 @@ mod imp {
                 unsafe { (self.x.move_resize_window)(self.dpy, self.win, self.px, self.bottom - h as c_int, W, h) };
             }
             unsafe { (self.x.clear_window)(self.dpy, self.win) };
-            self.line(&super::heading(&self.status), 28, CORAL);
+            self.line(&super::heading(&self.status), 28, accent());
             for (i, l) in lines.iter().enumerate() {
                 self.line(l, 56 + 24 * i as c_int, WHITE);
             }

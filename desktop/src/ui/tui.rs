@@ -14,12 +14,10 @@ const KEY_NONE: u8 = 0;
 const KEY_FINISH: u8 = 1;
 const KEY_CANCEL: u8 = 2;
 
-const CORAL: &str = "\x1b[38;2;216;90;48m";
-const RED: &str = "\x1b[38;2;226;75;74m";
-const DIM_RED: &str = "\x1b[38;2;121;31;31m";
 const DIM: &str = "\x1b[2m";
 const RESET: &str = "\x1b[0m";
-const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+/// Samples in the waveform: two per braille character.
+const WAVE: usize = 48;
 
 struct RawMode {
     saved: Option<String>,
@@ -118,7 +116,7 @@ impl Popup {
         });
         print!("\x1b[?25l\x1b[2J");
         let w = width().clamp(30, 100);
-        Popup { key, levels: vec![0.0; 24], peak: 0.0, t0: Instant::now(), last_draw: Instant::now(), w, label, _raw: raw }
+        Popup { key, levels: vec![0.0; WAVE], peak: 0.0, t0: Instant::now(), last_draw: Instant::now(), w, label, _raw: raw }
     }
 
     pub fn next(&mut self) -> Next {
@@ -139,7 +137,12 @@ impl Popup {
         }
         self.last_draw = Instant::now();
         let t = self.t0.elapsed().as_secs_f32();
-        let pulse = if (t * 1.6).fract() < 0.6 { RED } else { DIM_RED };
+        let accent = crate::theme::ansi();
+        // The dot breathes instead of blinking: a smooth swing between the accent and a darker shade of it.
+        let breath = 0.5 - 0.5 * (t * 3.2).cos();
+        let pulse = crate::theme::fg(crate::theme::darker(crate::theme::accent(), 0.55 * (1.0 - breath)));
+        let pulse = pulse.as_str();
+        let accent = accent.as_str();
         let w = self.w.saturating_sub(4);
         let mut out = String::from("\x1b[H");
         let mut line = |s: String| {
@@ -152,9 +155,9 @@ impl Popup {
             Show::Download(what, pct) => {
                 let n = w.saturating_sub(24).min(40);
                 let filled = n * pct as usize / 100;
-                line(format!("{CORAL}⇣{RESET} fetching {what} (once)"));
+                line(format!("{accent}⇣{RESET} fetching {what} (once)"));
                 line(String::new());
-                line(format!("{CORAL}{}{RESET}{DIM}{}{RESET} {pct:>3}%", "█".repeat(filled), "░".repeat(n - filled)));
+                line(format!("{accent}{}{RESET}{DIM}{}{RESET} {pct:>3}%", "█".repeat(filled), "░".repeat(n - filled)));
             }
             Show::Loading => {
                 let spin = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'][(t * 12.0) as usize % 10];
@@ -164,18 +167,20 @@ impl Popup {
                 if !lang.is_empty() {
                     self.label = crate::langs::name(lang).unwrap_or(lang).to_string();
                 }
-                self.levels.remove(0);
-                self.levels.push(level.max(self.peak));
+                // Two samples a frame, so the wave scrolls smoothly; the newest a little eased toward the last.
+                let now = crate::theme::spread(level.max(self.peak));
+                let last = *self.levels.last().unwrap_or(&0.0);
+                for v in [(last + now) / 2.0, now] {
+                    self.levels.remove(0);
+                    self.levels.push(v);
+                }
                 self.peak = 0.0;
-                let meter: String = self
-                    .levels
-                    .iter()
-                    .map(|l| BARS[((l.clamp(0.0, 1.0) * 7.0).round() as usize).min(7)])
-                    .collect();
                 let clock = format!("{}:{:02}", secs as u32 / 60, secs as u32 % 60);
-                let head = format!("{pulse}●{RESET} listening  {DIM}{clock}{RESET}");
-                let pad = w.saturating_sub(13 + clock.len() + self.levels.len());
-                line(format!("{head}{}{CORAL}{meter}{RESET}", " ".repeat(pad)));
+                line(format!("{pulse}●{RESET} listening  {DIM}{clock}{RESET}"));
+                line(String::new());
+                for row in crate::theme::wave(&self.levels, 2) {
+                    line(format!("{accent}{row}{RESET}"));
+                }
                 line(String::new());
                 let text = match (done.is_empty(), open.is_empty()) {
                     (true, true) if lang.is_empty() => format!("{DIM}say something… (working out the language){RESET}"),
@@ -195,7 +200,7 @@ impl Popup {
                     line(l.trim_start().to_string());
                 }
             }
-            Show::Finishing => line(format!("{CORAL}●{RESET} finishing…")),
+            Show::Finishing => line(format!("{accent}●{RESET} finishing…")),
         }
         line(String::new());
         line(format!("{DIM}enter: done   esc: cancel   {}{RESET}", self.label));
