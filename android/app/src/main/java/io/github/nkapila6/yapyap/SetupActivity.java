@@ -486,6 +486,8 @@ public class SetupActivity extends Activity {
         LinearLayout tips = new LinearLayout(this);
         tips.setOrientation(LinearLayout.VERTICAL);
         tips.addView(label("Good to know", 17, ink, true));
+        tips.addView(tip("Hold the orb to talk and let go to finish, or tap it to start and stop."));
+        tips.addView(tip("Say \u201Cnew line\u201D, \u201Ccomma\u201D or \u201Cscratch that\u201D as you talk."));
         tips.addView(tip("Tap a language above the orb, or hold the bubble, to switch language."));
         tips.addView(tip("Leave the field while talking and nothing is typed anywhere else."));
         tips.addView(tip("Everything runs on this phone, even with no internet."));
@@ -1040,6 +1042,12 @@ public class SetupActivity extends Activity {
         View packs = row("Language packs", ready ? "All downloaded" : downloadText(), ready ? null : v -> download());
         g.addView(packs);
         if (!ready) downloadLabel = (TextView) packs.findViewWithTag("value");
+        divider(g);
+        List<String[]> words = Words.all(this);
+        g.addView(row("Your words", words.isEmpty() ? "None yet" : words.size() + (words.size() == 1 ? " word" : " words"),
+                v -> editWords()));
+        divider(g);
+        g.addView(row("Voice commands", null, v -> showCommands()));
         col.addView(g);
 
         col.addView(section("Keyboard"));
@@ -1063,8 +1071,12 @@ public class SetupActivity extends Activity {
         divider(g);
         g.addView(labelled("Size", segmented(YapBubble.SIZE_NAMES, Models.prefs(this).getInt("bubble_size", 0),
                 i -> Models.prefs(this).edit().putInt("bubble_size", i).apply())));
-        g.addView(note("A small orb over any keyboard. Tap it and talk; hold it to switch language; drag it to "
-                + "either side. It stays see-through until you touch it."));
+        divider(g);
+        g.addView(toggle("Hold to talk", "Hold the bubble while you talk and let go to finish. Off: holding it "
+                + "switches language.", YapBubble.holdToTalk(this),
+                on -> Models.prefs(this).edit().putBoolean("bubble_hold", on).apply()));
+        g.addView(note("A small orb over any keyboard. Tap it and talk; drag it to either side. It stays "
+                + "see-through until you touch it. Add the yapyap bubble tile to quick settings to hide it for a while."));
         col.addView(g);
 
         col.addView(section("Look"));
@@ -1276,6 +1288,68 @@ public class SetupActivity extends Activity {
     // ---- languages and downloads ----
 
     /** The languages to dictate in: any number, at least one. The picked ones are listed first. */
+    /** Your own spellings: a list to remove from, and a way to add. */
+    private void editWords() {
+        List<String[]> words = Words.all(this);
+        String[] items = new String[words.size()];
+        for (int i = 0; i < items.length; i++) items[i] = words.get(i)[0] + "  →  " + words.get(i)[1];
+        AlertDialog.Builder b = new AlertDialog.Builder(themed())
+                .setTitle("Your words")
+                .setPositiveButton("Add a word", (d, w) -> addWord())
+                .setNegativeButton("Done", null);
+        if (items.length == 0) {
+            b.setMessage("Names, brands and words yapyap gets wrong. Say \"yap yap\" and have it type \"yapyap\". "
+                    + "The spelling you want also helps yapyap hear it.");
+        } else {
+            b.setItems(items, (d, i) -> dialog(new AlertDialog.Builder(themed())
+                    .setTitle("Remove \u201C" + words.get(i)[1] + "\u201D?")
+                    .setPositiveButton("Remove", (dd, w) -> {
+                        Words.remove(this, words.get(i)[0]);
+                        render(true);
+                    })
+                    .setNegativeButton("Keep", null)));
+        }
+        dialog(b);
+    }
+
+    private void addWord() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(22), dp(8), dp(22), 0);
+        EditText heard = input("When I say, like \u201Cyap yap\u201D");
+        EditText typed = input("Type, like \u201Cyapyap\u201D");
+        heard.setSingleLine(true);
+        typed.setSingleLine(true);
+        box.addView(heard, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-1, -2);
+        tp.topMargin = dp(10);
+        box.addView(typed, tp);
+        dialog(new AlertDialog.Builder(themed())
+                .setTitle("Add a word")
+                .setView(box)
+                .setPositiveButton("Add", (d, w) -> {
+                    String h = heard.getText().toString(), t = typed.getText().toString();
+                    if (t.trim().isEmpty()) return;
+                    // Only the spelling: a name to listen for, typed as it is.
+                    Words.put(this, h.trim().isEmpty() ? t : h, t);
+                    render(true);
+                })
+                .setNegativeButton("Cancel", null));
+        heard.requestFocus();
+    }
+
+    private void showCommands() {
+        dialog(new AlertDialog.Builder(themed())
+                .setTitle("Voice commands")
+                .setMessage("Say these while you dictate, in English:\n\n"
+                        + "\u201Cnew line\u201D, \u201Cnew paragraph\u201D\n"
+                        + "\u201Cfull stop\u201D or \u201Cperiod\u201D, \u201Ccomma\u201D, \u201Cquestion mark\u201D, "
+                        + "\u201Cexclamation mark\u201D, \u201Ccolon\u201D\n"
+                        + "\u201Cscratch that\u201D takes back the last sentence; said on its own, the last dictation.\n\n"
+                        + "After a dictation the keyboard shows Undo for a few seconds.")
+                .setPositiveButton("Got it", null));
+    }
+
     private void pickLangs() {
         List<String> picked = Models.langs(this);
         List<String> codes = new ArrayList<>(picked);
@@ -1346,10 +1420,18 @@ public class SetupActivity extends Activity {
     /** Shows a dialog in the picked colour: its buttons and its checkmarks, instead of the system's red. */
     private AlertDialog dialog(AlertDialog.Builder b) {
         AlertDialog d = b.create();
+        // The app's rounded card instead of the system's square box, with the screen's margin around it.
+        if (d.getWindow() != null) {
+            d.getWindow().setBackgroundDrawable(new android.graphics.drawable.InsetDrawable(round(surface, dp(24)), dp(16)));
+        }
         d.setOnShowListener(x -> {
             for (int w : new int[] {AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
                 android.widget.Button btn = d.getButton(w);
-                if (btn != null) btn.setTextColor(accent());
+                if (btn == null) continue;
+                btn.setTextColor(accent());
+                btn.setAllCaps(false);
+                btn.setTextSize(15);
+                btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             }
         });
         d.show();
