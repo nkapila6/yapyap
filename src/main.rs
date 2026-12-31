@@ -25,6 +25,9 @@ USAGE
                                     In tuios the words are typed into the pane you came from;
                                     elsewhere they are printed and kept for `yapyap type`
                                     (--copy: also copied, --paste: copied and pasted).
+  yapyap popup --window              macOS, for a window-manager key: the popup in a floating Ghostty
+                                    window (--terminal=NAME for another); Enter goes back to the app
+                                    you were in and types the words there (they are also copied).
   yapyap type [TEXT]                 Type TEXT, or the popup's last words, into the focused app.
   yapyap toggle                      No window: the first run records, the next one stops and types
                                     the words where you were.
@@ -84,7 +87,11 @@ fn main() {
                 Ok(())
             }
             "popup" if flag("--gui") => Err("there is no native window yet; run `yapyap popup` in a terminal".into()),
-            "popup" => popup(&cfg()?, flag("--copy"), flag("--paste")),
+            "popup" if flag("--window") => {
+                let term = flags.iter().find_map(|f| f.strip_prefix("--terminal=")).unwrap_or("Ghostty").to_string();
+                popup_window(&cfg()?, &term, lang.as_deref())
+            }
+            "popup" => popup(&cfg()?, flag("--copy"), flag("--paste"), flag("--child")),
             "type" => {
                 let text = if pos.len() > 1 { pos[1..].join(" ") } else { output::take_last().ok_or("no recent words to type")? };
                 // Give the window that was closed a moment to hand the focus back.
@@ -180,6 +187,7 @@ fn main() {
             tuios::notify(&e, "error");
         } else if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
             output::desktop_notify(&e);
+            output::log(&e);
         }
         std::process::exit(1);
     }
@@ -193,7 +201,17 @@ fn progress(what: &str, pct: u32) {
     }
 }
 
-fn popup(cfg: &Config, copy: bool, paste: bool) -> Result<(), String> {
+fn popup(cfg: &Config, copy: bool, paste: bool, child: bool) -> Result<(), String> {
+    // Run by `popup --window`: say when it is over, however it ends.
+    struct Done(bool);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            if self.0 {
+                let _ = std::fs::write(window_done(), "");
+            }
+        }
+    }
+    let _done = Done(child);
     let names: Vec<&str> = cfg.languages.iter().map(|c| langs::name(c).unwrap_or(c)).collect();
     let text = {
         let ui = std::cell::RefCell::new(tui::Popup::new(names.join(" / ")));
@@ -207,6 +225,9 @@ fn popup(cfg: &Config, copy: bool, paste: bool) -> Result<(), String> {
         return tuios::send_text(t.session.as_deref(), Some(&t.pane), &text, cfg.submit);
     }
     output::save_last(&text);
+    if child {
+        return Ok(()); // `popup --window` types it
+    }
     println!("{text}");
     if copy || paste {
         output::copy(&text)?;
@@ -215,6 +236,56 @@ fn popup(cfg: &Config, copy: bool, paste: bool) -> Result<(), String> {
         output::paste()?;
     }
     Ok(())
+}
+
+fn window_done() -> std::path::PathBuf {
+    config::state_dir().join("run").join("popup-done")
+}
+
+/// The popup in its own floating terminal window, for a window-manager key: remembers the app you were in, opens
+/// the popup, and when you press Enter brings that app back and types the words into its field (and copies them).
+fn popup_window(cfg: &Config, terminal: &str, lang: Option<&str>) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("--window is for macOS; elsewhere bind a key to open your terminal with `yapyap popup`".into());
+    }
+    let front = output::front_app();
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let done = window_done();
+    std::fs::create_dir_all(done.parent().unwrap()).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&done);
+    let _ = output::take_last(); // an older dictation must not be typed
+    let mut inner = vec![exe.display().to_string(), "popup".into(), "--child".into()];
+    if let Some(l) = lang {
+        inner.extend(["--lang".into(), l.into()]);
+    }
+    let mut args: Vec<String> = vec!["-na".into(), terminal.into(), "--args".into()];
+    if terminal.eq_ignore_ascii_case("ghostty") {
+        args.extend(["--title=yapyap".into(), "--quit-after-last-window-closed=true".into()]);
+    }
+    args.push("-e".into());
+    args.extend(inner);
+    let st = std::process::Command::new("open").args(&args).status().map_err(|e| format!("open: {e}"))?;
+    if !st.success() {
+        return Err(format!("could not open {terminal}"));
+    }
+    // Wait for the popup to finish (it leaves `popup-done`), then a little longer than it may record.
+    let give_up = std::time::Instant::now() + std::time::Duration::from_secs(cfg.max_seconds as u64 + 120);
+    while !done.exists() {
+        if std::time::Instant::now() > give_up {
+            return Err("the popup did not finish".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_file(&done);
+    let Some(text) = output::take_last() else {
+        return Ok(()); // cancelled, or nothing heard
+    };
+    output::copy(&text)?;
+    if let Some(pid) = front {
+        output::activate(&pid);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    keys::type_text(&text).map_err(|e| format!("{e} (the words are on the clipboard)"))
 }
 
 /// Runs the install script again into the folder this binary is in, keeping the chosen languages.
