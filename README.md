@@ -4,7 +4,7 @@
 
 **You yap, it types.** Press a key, talk, and the words land where you were typing: your editor, your chat, or your
 coding agent's prompt. Speech recognition runs on your machine with Telegram's open
-[TinyASR](https://github.com/dkaraush/tinyasr) models (75 languages, about 32 MB each). Nothing leaves your computer.
+[TinyASR](https://github.com/dkaraush/tinyasr) models (75 languages, 30-40 MB a pack). Nothing leaves your computer.
 
 yapyap is one small binary for macOS, Linux and Windows, with a [tuios](https://tuios.dev) plugin in the same repo.
 
@@ -18,8 +18,8 @@ yapyap is one small binary for macOS, Linux and Windows, with a [tuios](https://
 | `yapyap toggle` | Nothing, or the tuios dock cell with the live words. Run it again to stop. | Pasted where you were, or typed into the tuios pane. |
 | `yapyap transcribe FILE.wav` | | stdout |
 
-The first run downloads the language pack you chose (about 32 MB for English) from Hugging Face, checks its
-SHA-256, and keeps it. After that yapyap works offline.
+The models for your languages (30-40 MB a pack) come from Hugging Face once, are checked against their SHA-256,
+and stay on your computer. After that yapyap works offline.
 
 ## Install
 
@@ -27,25 +27,32 @@ macOS and Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nkapila6/yapyap/main/install.sh | sh
-yapyap fetch   # downloads the speech model once (~34 MB)
 ```
+
+It asks which languages you speak (say `hi en` for Hindi and English) and downloads only what those need.
 
 The script picks the latest release for your OS and chip, checks it against the release's `checksums.txt`, and
 puts `yapyap` in `~/.local/bin`. Set `YAPYAP_VERSION=v0.0.1` for a particular release, or `YAPYAP_INSTALL_DIR`
-for another folder. It is short; [read it](install.sh) before you pipe it to `sh`.
+for another folder, and `YAPYAP_LANGUAGES="hi en"` to skip the question. `yapyap update` runs it again later and
+keeps your languages. It is short; [read it](install.sh) before you pipe it to `sh`.
 
 Windows: download `yapyap-x86_64-pc-windows-msvc.zip` from the
 [latest release](https://github.com/nkapila6/yapyap/releases/latest) and put `yapyap.exe` on your PATH.
 
-Or build it from source with Rust:
+Linux binaries need the ALSA library at run time (`libasound2`), which most desktops
+already have.
+
+## Languages
 
 ```sh
-cargo install --git https://github.com/nkapila6/yapyap
+yapyap languages          # all of them; * marks yours
+yapyap languages hi en    # speak these, and download what they need
+yapyap popup --lang en    # this language only, this once
 ```
 
-On Linux the microphone needs the ALSA headers to build (`libasound2-dev` on Debian and Ubuntu,
-`alsa-lib-devel` on Fedora). Linux binaries need the ALSA library at run time (`libasound2`), which most desktops
-already have.
+With one language, recognition starts at once. With several, yapyap listens to the first second or two, works out
+which of your languages it is (with TinyASR's language detector, 4 MB), and transcribes the rest in that one. Mixing
+languages inside one sentence (Hinglish) goes to the language it hears most; TinyASR does not switch mid-sentence.
 
 ## A hotkey from your window manager
 
@@ -73,7 +80,8 @@ On macOS, allow the microphone for your terminal the first time, and Accessibili
 tuios plugins install nkapila6/yapyap
 ```
 
-This builds yapyap and adds:
+The plugin uses the yapyap on your computer (and installs it if there is none), so it shares your languages and
+models. It adds:
 
 - **Dictate (start / stop)**: run it from the palette or a key; the dock shows a red dot and the last words while you
   talk; run it again and the words are typed into the focused pane, without pressing Enter, so you can read them first.
@@ -105,8 +113,7 @@ tuios runs native plugins on Linux and macOS today.
 `yapyap config` prints where the file lives. Every key is optional:
 
 ```toml
-model = "en-es-it-pt"        # language pack; `yapyap models` lists them
-language = "en"              # one language the pack has
+languages = ["hi", "en"]     # `yapyap languages` lists the codes
 hotwords = ["tuios", "Claude"]  # names it should prefer
 device = ""                  # part of a microphone's name; `yapyap devices` lists them
 max_seconds = 300
@@ -120,6 +127,8 @@ Two crates: `tinyasr` (the recogniser, which has none of its own) and `cpal` (th
 system's `curl`; gzip, SHA-256, WAV and the config are read by a few hundred lines of code in [src/util.rs](src/util.rs)
 and [src/config.rs](src/config.rs). `cargo build --no-default-features` leaves out the microphone (and `cpal`)
 for a build that only transcribes files.
+
+To build it yourself: `cargo build --release` (on Linux the microphone needs `libasound2-dev` or `alsa-lib-devel`).
 
 ## License
 

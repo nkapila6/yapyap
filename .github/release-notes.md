@@ -7,8 +7,10 @@ macOS and Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/REPO/main/install.sh | YAPYAP_VERSION=TAG sh
-yapyap fetch   # downloads the speech model once (~34 MB)
 ```
+
+It asks which languages you speak (`hi en` for Hindi and English, any of 75) and downloads only their models
+(30-40 MB a pack). `yapyap update` installs a newer release later.
 
 Windows: download `yapyap-x86_64-pc-windows-msvc.zip` below and put `yapyap.exe` on your PATH.
 
@@ -18,12 +20,15 @@ tuios plugin (macOS and Linux):
 tuios plugins install REPO@TAG
 ```
 
+The plugin uses the yapyap on your computer, and installs it if there is none.
+
 ## Use
 
 - `yapyap popup`: a small terminal popup with a live level meter and your words as you talk; Enter to finish,
   Esc to cancel. The text goes to the clipboard, or `--paste` pastes it, or `--print` prints it.
 - `yapyap toggle`: no window. Run it once to start and again to stop; bind it to a window-manager key.
 - `yapyap transcribe file.wav`: transcribe a recording.
+- `yapyap languages hi en`: change your languages. With several, each recording works out which one you speak.
 
 On macOS, allow the microphone for your terminal the first time, and Accessibility if you use `--paste`. The
 binaries are not signed with an Apple Developer ID: the install script avoids Gatekeeper, but a file downloaded in
