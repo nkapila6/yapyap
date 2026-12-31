@@ -35,6 +35,16 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
     private final Dictation dictation = new Dictation();
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView status;
+    /** "Undo" for a few seconds after a dictation is typed; what it would take back. */
+    private TextView undoChip;
+    private String lastTyped;
+    private final Runnable hideUndo = () -> showUndo(false);
+    /** The orb is held down: push-to-talk, finish when it is let go. */
+    private boolean held;
+    /** Swipe typing: the layer over the letters, the word it last typed, and the chips with the next guesses. */
+    private Swipe swipe;
+    private String lastSwiped;
+    private LinearLayout guesses;
     private LangChips chips;
     private Orb mic;
     private long started;
@@ -105,6 +115,23 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setPadding(dp(44), 0, dp(44), 0);
         top.addView(status, new android.widget.FrameLayout.LayoutParams(-1, dp(34), Gravity.CENTER));
+        undoChip = new TextView(this);
+        undoChip.setText("↶  Undo");
+        undoChip.setTextSize(13);
+        undoChip.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        undoChip.setGravity(Gravity.CENTER);
+        undoChip.setPadding(dp(14), 0, dp(14), 0);
+        undoChip.setContentDescription("Undo the last dictation");
+        undoChip.setVisibility(View.GONE);
+        undoChip.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            undoLast();
+        });
+        top.addView(undoChip, new android.widget.FrameLayout.LayoutParams(-2, dp(28), Gravity.CENTER));
+        guesses = new LinearLayout(this);
+        guesses.setGravity(Gravity.CENTER);
+        guesses.setVisibility(View.GONE);
+        top.addView(guesses, new android.widget.FrameLayout.LayoutParams(-2, dp(30), Gravity.CENTER));
         View emoji = emojiKey = icon(R.drawable.ic_emoji, "Emoji", v -> setPage(page == EMOJI ? VOICE : EMOJI));
         top.addView(emoji, new android.widget.FrameLayout.LayoutParams(dp(40), dp(34), Gravity.START | Gravity.CENTER_VERTICAL));
         View other = icon(R.drawable.ic_kb_switch, "Switch keyboard", v -> nextKeyboard());
@@ -124,7 +151,9 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
 
         middle = new android.widget.FrameLayout(this);
         pages[VOICE] = voicePage();
-        pages[LETTERS] = keysPage(null);
+        swipe = new Swipe(this, keysPage(null), letterKeys, this::swiped);
+        swipe.setColor(accent());
+        pages[LETTERS] = swipe;
         pages[SYMBOLS] = keysPage(SYMBOL_ROWS);
         pages[EMOJI] = emojiPage();
         for (View p : pages) middle.addView(p, new android.widget.FrameLayout.LayoutParams(-1, -1));
@@ -175,6 +204,23 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         mic.setOnClickListener(v -> {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             toggle();
+        });
+        // Hold the orb to talk, let go to finish.
+        mic.setOnLongClickListener(v -> {
+            if (dictation.running()) return false;
+            held = true;
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            toggle();
+            if (dictation.running()) setStatus("● listening, let go to finish");
+            return true;
+        });
+        mic.setOnTouchListener((v, e) -> {
+            int a = e.getActionMasked();
+            if (held && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)) {
+                held = false;
+                if (dictation.running()) toggle();
+            }
+            return false;
         });
         LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(dp(156), dp(156));
         op.leftMargin = op.rightMargin = dp(18);
@@ -265,8 +311,85 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         if (p == LETTERS) followField();
     }
 
+    /** A swiped word: typed with a space before it when it follows another word, in the shift the keys show. */
+    private void swiped(String word, java.util.List<String> others) {
+        if (dictation.running()) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        String w = cased(word);
+        CharSequence before = ic.getTextBeforeCursor(1, 0);
+        String pre = before != null && before.length() > 0 && !Character.isWhitespace(before.charAt(0)) ? " " : "";
+        ic.commitText(pre + w, 1);
+        lastTyped = null;
+        showUndo(false);
+        lastSwiped = w;
+        swipe.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        showGuesses(others);
+        if (shift && !caps) setShift(false, false);
+    }
+
+    private String cased(String w) {
+        if (caps) return w.toUpperCase();
+        if (shift && !w.isEmpty()) return Character.toUpperCase(w.charAt(0)) + w.substring(1);
+        return w.equals("i") || w.startsWith("i'") ? "I" + w.substring(1) : w;
+    }
+
+    /** The next guesses for the last swipe; tapping one puts it in the swiped word's place. */
+    private void showGuesses(java.util.List<String> others) {
+        guesses.removeAllViews();
+        if (others.isEmpty() || lastSwiped == null) {
+            hideGuesses();
+            return;
+        }
+        boolean upper = Character.isUpperCase(lastSwiped.charAt(0));
+        for (String o : others) {
+            String alt = caps ? o.toUpperCase() : upper ? Character.toUpperCase(o.charAt(0)) + o.substring(1) : cased(o);
+            TextView t = new TextView(this);
+            t.setText(alt);
+            t.setTextSize(14);
+            t.setTextColor(INK);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(14), 0, dp(14), 0);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(15));
+            bg.setColor(FN);
+            t.setBackground(bg);
+            t.setOnClickListener(v -> {
+                InputConnection ic = getCurrentInputConnection();
+                String last = lastSwiped;
+                if (ic == null || last == null) return;
+                CharSequence b = ic.getTextBeforeCursor(last.length(), 0);
+                if (b != null && b.toString().equals(last)) {
+                    ic.deleteSurroundingText(last.length(), 0);
+                    ic.commitText(alt, 1);
+                    lastSwiped = alt;
+                }
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                hideGuesses();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(30));
+            lp.leftMargin = lp.rightMargin = dp(3);
+            guesses.addView(t, lp);
+        }
+        status.animate().alpha(0f).setDuration(100).start();
+        guesses.setVisibility(View.VISIBLE);
+        guesses.setAlpha(0f);
+        guesses.setTranslationY(dp(4));
+        guesses.animate().alpha(1f).translationY(0).setDuration(180)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(2.2f)).start();
+    }
+
+    private void hideGuesses() {
+        if (guesses == null || guesses.getVisibility() != View.VISIBLE) return;
+        guesses.animate().alpha(0f).setDuration(120).withEndAction(() -> guesses.setVisibility(View.GONE)).start();
+        status.animate().alpha(1f).setDuration(120).start();
+    }
+
     private void typeKey(String s) {
         if (dictation.running()) return; // the words are still coming in
+        // A letter right after a swiped word joins it; anything else (space, punctuation) ends the guesses.
+        hideGuesses();
+        lastSwiped = null;
         type(s);
         if (page == LETTERS && shift && !caps) setShift(false, false);
         followField();
@@ -474,6 +597,7 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         app = ei == null ? "" : appName(ei.packageName);
         composing = false;
         chips.lock(true);
+        showUndo(false);
         dictation.start(this, this);
     }
 
@@ -523,8 +647,65 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
             mic.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         }
         if (text.isEmpty()) setStatus("heard nothing, tap and talk");
-        else if (!secret) History.add(this, Models.lang(this), app, text);
+        else {
+            lastTyped = prefix + text;
+            showUndo(true);
+            if (!secret) History.add(this, Models.lang(this), app, text);
+        }
         Stats.count(this, text, app, Models.lang(this));
+    }
+
+    /** "Scratch that" on its own: drop what this dictation showed, and take back the one before. */
+    @Override
+    public void undone() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null && composing) {
+            ic.setComposingText("", 1);
+            ic.finishComposingText();
+        }
+        composing = false;
+        idle();
+        if (!undoLast()) setStatus("nothing to take back");
+    }
+
+    /** Takes back the last dictation if it is still right before the cursor. */
+    private boolean undoLast() {
+        showUndo(false);
+        InputConnection ic = getCurrentInputConnection();
+        String t = lastTyped;
+        lastTyped = null;
+        if (ic == null || t == null || t.isEmpty()) return false;
+        CharSequence before = ic.getTextBeforeCursor(t.length(), 0);
+        if (before == null || !before.toString().equals(t)) {
+            setStatus("the words have changed, nothing taken back");
+            return false;
+        }
+        ic.deleteSurroundingText(t.length(), 0);
+        setStatus("taken back");
+        return true;
+    }
+
+    private void showUndo(boolean on) {
+        if (undoChip == null) return;
+        main.removeCallbacks(hideUndo);
+        if (on) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(14));
+            bg.setColor((accent() & 0x00FFFFFF) | 0x33000000);
+            undoChip.setBackground(bg);
+            undoChip.setTextColor(accent());
+            status.animate().alpha(0f).setDuration(120).start();
+            undoChip.setVisibility(View.VISIBLE);
+            undoChip.setAlpha(0f);
+            undoChip.setScaleX(0.9f);
+            undoChip.setScaleY(0.9f);
+            undoChip.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220)
+                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.6f)).start();
+            main.postDelayed(hideUndo, 6000);
+        } else if (undoChip.getVisibility() == View.VISIBLE) {
+            undoChip.animate().alpha(0f).setDuration(160).withEndAction(() -> undoChip.setVisibility(View.GONE)).start();
+            status.animate().alpha(1f).setDuration(160).start();
+        }
     }
 
     @Override
@@ -575,6 +756,8 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
     // ---- the other keys ----
 
     private void type(String s) {
+        lastTyped = null;
+        showUndo(false);
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) ic.commitText(s, 1);
     }
@@ -582,6 +765,18 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
     private void backspace() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        // Right after a swipe, delete takes back the whole word, as other keyboards do.
+        String last = lastSwiped;
+        lastSwiped = null;
+        hideGuesses();
+        if (last != null) {
+            CharSequence b = ic.getTextBeforeCursor(last.length() + 1, 0);
+            if (b != null && b.toString().endsWith(last)) {
+                boolean space = b.length() > last.length() && b.charAt(0) == ' ';
+                ic.deleteSurroundingText(last.length() + (space ? 1 : 0), 0);
+                return;
+            }
+        }
         CharSequence sel = ic.getSelectedText(0);
         if (sel != null && sel.length() > 0) ic.commitText("", 1);
         else sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
