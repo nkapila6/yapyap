@@ -5,6 +5,14 @@
     <!-- Only to download the language pack once. Speech never leaves the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- To show the name of the app a dictation went to (WhatsApp, not com.whatsapp) in History and Stats. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
