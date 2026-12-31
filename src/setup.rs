@@ -18,34 +18,41 @@ fn report_path() -> std::path::PathBuf {
 
 pub fn run(cfg: &Config, in_app: bool) -> Result<(), String> {
     if !in_app && let Some(app) = mac_app() {
-        // Run the checks as yapyap.app, so the permissions are given to it.
+        // Run the checks as yapyap.app, so the permissions are given to it, and show its progress as it goes.
         let _ = std::fs::remove_file(report_path());
         println!("asking as {} — answer the macOS prompts…", app.display());
-        let ok = std::process::Command::new("open")
+        let mut child = std::process::Command::new("open")
             .args(["-W", "-n", "-a"])
             .arg(&app)
             .args(["--args", "setup", "--in-app"])
-            .status()
-            .is_ok_and(|s| s.success());
-        let report = std::fs::read_to_string(report_path()).unwrap_or_default();
-        print!("{report}");
+            .spawn()
+            .map_err(|e| format!("could not run {}: {e}", app.display()))?;
+        let mut shown = 0;
+        let mut show = || {
+            let report = std::fs::read_to_string(report_path()).unwrap_or_default();
+            if report.len() > shown {
+                print!("{}", &report[shown..]);
+                use std::io::Write;
+                let _ = std::io::stdout().flush();
+                shown = report.len();
+            }
+            report
+        };
+        let ok = loop {
+            if let Ok(Some(s)) = child.try_wait() {
+                break s.success();
+            }
+            show();
+            std::thread::sleep(Duration::from_millis(300));
+        };
+        let report = show();
         if !ok || report.is_empty() {
             return Err(format!("could not run {}", app.display()));
         }
         return if report.contains("✗") { Err("not everything is allowed yet; run `yapyap setup` again".into()) } else { Ok(()) };
     }
-    let mut out = String::new();
-    let mut line = |s: String| {
-        if in_app {
-            out.push_str(&s);
-            out.push('\n');
-            let _ = std::fs::write(report_path(), &out);
-        } else {
-            println!("{s}");
-        }
-    };
-    line(microphone(cfg));
-    line(typing(in_app));
+    note(in_app, &microphone(cfg, in_app));
+    note(in_app, &typing(in_app));
     if in_app {
         crate::output::desktop_notify("yapyap setup is done");
     }
@@ -66,11 +73,12 @@ fn mac_app() -> Option<std::path::PathBuf> {
 }
 
 /// Opens the microphone for a moment (which makes macOS ask) and checks that it hears something.
-fn microphone(cfg: &Config) -> String {
+fn microphone(cfg: &Config, in_app: bool) -> String {
     let mic = match audio::open(&cfg.device) {
         Ok(m) => m,
         Err(e) => return format!("✗ microphone: {e}"),
     };
+    note(in_app, "… microphone: allow it if the system asks, then say something");
     let (mut peak, mut got, t0) = (0f32, 0usize, Instant::now());
     // Long enough for the macOS prompt to be answered: until sound arrives, at most 60 s.
     while t0.elapsed() < Duration::from_secs(60) {
@@ -105,13 +113,11 @@ fn typing(in_app: bool) -> String {
     if cfg!(target_os = "macos") {
         let _ = keys::ready(true); // macOS's own prompt, with a button to the right settings page
         open_settings("accessibility");
-        if !in_app {
-            println!("  waiting for you to switch on the program that runs this in Accessibility…");
-        }
+        note(in_app, "… typing: switch on yapyap in the Accessibility page that just opened (waiting up to 3 minutes)");
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(180) {
             std::thread::sleep(Duration::from_millis(500));
-            if keys::ready(false).is_ok() {
+            if allowed_now() {
                 return "✓ typing into other apps".into();
             }
         }
@@ -142,4 +148,27 @@ fn open_settings(what: &str) {
     } else {
         std::process::Command::new("open").arg(target).status()
     };
+}
+
+/// A line for whoever watches: the terminal, or (in the app) the report the terminal's `yapyap setup` shows.
+fn note(in_app: bool, s: &str) {
+    if in_app {
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(report_path()) {
+            let _ = writeln!(f, "{s}");
+        }
+    } else {
+        println!("{s}");
+    }
+}
+
+/// Whether typing is allowed, asked of a new process: macOS can keep telling a running one "no" after you allow it.
+fn allowed_now() -> bool {
+    if keys::ready(false).is_ok() {
+        return true;
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| std::process::Command::new(exe).arg("can-type").status().ok())
+        .is_some_and(|s| s.success())
 }
