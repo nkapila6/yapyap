@@ -47,11 +47,34 @@ mod imp {
     #[link(name = "ApplicationServices", kind = "framework")]
     unsafe extern "C" {
         fn AXIsProcessTrusted() -> bool;
+        fn AXIsProcessTrustedWithOptions(options: Ref) -> bool;
+        static kAXTrustedCheckOptionPrompt: Ref;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFBooleanTrue: Ref;
+        static kCFTypeDictionaryKeyCallBacks: u8;
+        static kCFTypeDictionaryValueCallBacks: u8;
+        fn CFDictionaryCreate(alloc: Ref, keys: *const Ref, values: *const Ref, n: isize, kcb: *const u8, vcb: *const u8) -> Ref;
+    }
+
+    /// Shows macOS's own "allow Accessibility" prompt for this app.
+    fn ask_for_accessibility() {
+        unsafe {
+            let (k, v) = (kAXTrustedCheckOptionPrompt, kCFBooleanTrue);
+            let d = CFDictionaryCreate(std::ptr::null_mut(), &k, &v, 1, &raw const kCFTypeDictionaryKeyCallBacks,
+                &raw const kCFTypeDictionaryValueCallBacks);
+            if !d.is_null() {
+                AXIsProcessTrustedWithOptions(d);
+                CFRelease(d);
+            }
+        }
     }
 
     pub fn type_text(text: &str) -> Result<(), String> {
         // Without Accessibility the events are dropped without an error, so ask first.
         if !unsafe { AXIsProcessTrusted() } {
+            ask_for_accessibility();
             return Err("could not type: allow your terminal (or the app that runs yapyap) in System Settings > \
                         Privacy & Security > Accessibility"
                 .into());
