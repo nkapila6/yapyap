@@ -215,29 +215,37 @@ final class Orb extends View {
         if (isShown()) postInvalidateOnAnimation();
     }
 
-    /** Two ripples moving out and a soft blob whose edge wobbles with the voice. */
+    /**
+     * Two ripples moving out, and two thin layers of glow that breathe with the voice and turn slowly in opposite
+     * directions. Their wobble is gentle and even all round, so the orb looks alive, never lopsided.
+     */
     private void aura(Canvas c, float cx, float cy, float r, float t, float idle) {
         if (listen > 0.01f) {
+            float v = Math.min(1, shown);
             for (int i = 0; i < 2; i++) {
-                float k = ((t / 1.5f) + i * 0.5f) % 1f;
+                float k = ((t / 1.6f) + i * 0.5f) % 1f;
                 fill.setColor(base);
-                fill.setAlpha((int) (listen * (1 - k) * (70 + 110 * Math.min(1, shown))));
-                c.drawCircle(cx, cy, r * (1 + k * (0.3f + 0.22f * shown)), fill);
+                fill.setAlpha((int) (listen * (1 - k) * (1 - k) * (60 + 90 * v)));
+                c.drawCircle(cx, cy, r * (1.04f + k * (0.28f + 0.2f * v)), fill);
             }
-            blob.reset();
-            float a1 = t * 2.4f, a2 = -t * 3.4f, a3 = t * 5.1f;
-            for (int i = 0; i <= POINTS; i++) {
-                double a = Math.PI * 2 * i / POINTS;
-                float w = (float) (0.5 * Math.sin(3 * a + a1) + 0.3 * Math.sin(5 * a + a2) + 0.2 * Math.sin(7 * a + a3));
-                float rr = r * (1.08f + 0.03f * w + shown * (0.14f + 0.2f * w));
-                float x = cx + rr * (float) Math.cos(a), y = cy + rr * (float) Math.sin(a);
-                if (i == 0) blob.moveTo(x, y);
-                else blob.lineTo(x, y);
+            for (int layer = 1; layer >= 0; layer--) { // the wider layer goes behind
+                blob.reset();
+                float dir = layer == 0 ? 1 : -1, ph = t * (layer == 0 ? 1.3f : 1.7f) * dir;
+                float grow = 1.06f + layer * 0.06f + v * (0.1f + layer * 0.07f);
+                float amp = 0.012f + v * 0.035f;
+                for (int i = 0; i <= POINTS; i++) {
+                    double a = Math.PI * 2 * i / POINTS;
+                    float w = (float) (0.6 * Math.sin(3 * a + ph) + 0.4 * Math.sin(5 * a - ph * 1.4));
+                    float rr = r * (grow + amp * w);
+                    float x = cx + rr * (float) Math.cos(a), y = cy + rr * (float) Math.sin(a);
+                    if (i == 0) blob.moveTo(x, y);
+                    else blob.lineTo(x, y);
+                }
+                blob.close();
+                fill.setColor(layer == 0 ? light : base);
+                fill.setAlpha((int) (listen * (layer == 0 ? 130 : 70)));
+                c.drawPath(blob, fill);
             }
-            blob.close();
-            fill.setColor(light);
-            fill.setAlpha((int) (150 * listen));
-            c.drawPath(blob, fill);
         }
         halo(c, cx, cy, r, idle);
     }
