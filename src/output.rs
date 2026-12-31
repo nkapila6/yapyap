@@ -127,3 +127,31 @@ pub fn desktop_notify(text: &str) {
         quiet(Command::new("notify-send").args(["yapyap", text]));
     }
 }
+
+/// Appends a line to `yapyap.log` in the state folder, for errors that had no terminal to go to.
+pub fn log(text: &str) {
+    let p = crate::config::state_dir().join("yapyap.log");
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{secs} {}", text.replace('\n', " "));
+    }
+}
+
+/// The app in front now (macOS: its process id), to bring back after a popup window.
+pub fn front_app() -> Option<String> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = Command::new("osascript")
+        .args(["-e", "tell application \"System Events\" to get unix id of first process whose frontmost is true"])
+        .output()
+        .ok()?;
+    let pid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    (out.status.success() && pid.chars().all(|c| c.is_ascii_digit()) && !pid.is_empty()).then_some(pid)
+}
+
+/// Brings the app from [`front_app`] to the front again, with the window and field it had.
+pub fn activate(pid: &str) {
+    let script = format!("tell application \"System Events\" to set frontmost of first process whose unix id is {pid} to true");
+    let _ = Command::new("osascript").args(["-e", &script]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+}
