@@ -3,6 +3,7 @@
 mod audio;
 mod config;
 mod engine;
+mod herdr;
 mod keys;
 mod langs;
 mod models;
@@ -171,6 +172,7 @@ fn main() {
             }
             "update" => update(),
             "can-type" => std::process::exit(if keys::ready(false).is_ok() { 0 } else { 1 }),
+            "herdr-popup" => herdr::open_popup(),
             "setup" => setup::run(&cfg()?, flag("--in-app")),
             "overlay-test" => {
                 let mut o = overlay::Overlay::open().ok_or("no floating window on this system")?;
@@ -241,6 +243,9 @@ fn popup(cfg: &Config, copy: bool, paste: bool, child: bool) -> Result<(), Strin
     };
     if let Some(t) = output::tuios_target() {
         return tuios::send_text(t.session.as_deref(), Some(&t.pane), &text, cfg.submit);
+    }
+    if let Some(pane) = herdr::target() {
+        return herdr::send_text(&pane, &text);
     }
     output::save_last(&text);
     if child {
