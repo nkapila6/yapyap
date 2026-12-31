@@ -46,7 +46,9 @@ pub fn idle_cell() {
 /// typing permissions are yapyap's own instead of the window manager's. True when it handed over to the app.
 fn relaunch_as_app() -> bool {
     use std::io::IsTerminal;
-    if !cfg!(target_os = "macos") || tuios::inside() || std::io::stderr().is_terminal() || std::env::var_os("YAPYAP_NO_APP").is_some() {
+    if !cfg!(target_os = "macos") || tuios::inside() || std::io::stderr().is_terminal() || std::env::var_os("YAPYAP_NO_APP").is_some()
+        || std::env::var_os("HERDR_BIN_PATH").is_some()
+    {
         return false;
     }
     let Ok(exe) = std::env::current_exe() else { return false };
@@ -87,6 +89,7 @@ pub fn toggle(cfg: &Config) -> Result<(), String> {
 
 fn record(cfg: &Config) -> Result<(), String> {
     let start_target = output::tuios_target();
+    let herdr_target = crate::herdr::target();
     let mut stop_target = None;
     let mut beat = Instant::now();
     let mut drawn = Instant::now() - Duration::from_secs(1);
@@ -200,6 +203,11 @@ fn record(cfg: &Config) -> Result<(), String> {
         };
         tuios::send_text(session.as_deref(), Some(&pane), &text, cfg.submit)?;
         tuios::notify(&format!("typed {} words", text.split_whitespace().count()), "info");
+        return Ok(());
+    }
+    if let Some(pane) = herdr_target {
+        crate::herdr::send_text(&pane, &text)?;
+        crate::herdr::notify(&format!("typed {} words", text.split_whitespace().count()));
         return Ok(());
     }
     // A window-manager key: focus never moved, so type right where you were.
