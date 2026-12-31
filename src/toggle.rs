@@ -42,7 +42,36 @@ pub fn idle_cell() {
     tuios::cell("\x1b[38;2;216;90;48m●\x1b[0m say");
 }
 
+/// macOS: a hotkey runs yapyap as `~/Applications/yapyap.app` (made by the install script), so the microphone and
+/// typing permissions are yapyap's own instead of the window manager's. True when it handed over to the app.
+fn relaunch_as_app() -> bool {
+    use std::io::IsTerminal;
+    if !cfg!(target_os = "macos") || tuios::inside() || std::io::stderr().is_terminal() || std::env::var_os("YAPYAP_NO_APP").is_some() {
+        return false;
+    }
+    let Ok(exe) = std::env::current_exe() else { return false };
+    if exe.to_string_lossy().contains(".app/Contents/MacOS/") {
+        return false; // already the app
+    }
+    let Some(home) = std::env::var_os("HOME") else { return false };
+    let app = PathBuf::from(home).join("Applications").join("yapyap.app");
+    if !app.is_dir() {
+        return false;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    std::process::Command::new("open")
+        .args(["-n", "-g", "-a"])
+        .arg(&app)
+        .arg("--args")
+        .args(&args)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 pub fn toggle(cfg: &Config) -> Result<(), String> {
+    if relaunch_as_app() {
+        return Ok(());
+    }
     if running() {
         return request("finish");
     }
@@ -79,19 +108,40 @@ fn record(cfg: &Config) -> Result<(), String> {
     };
     use std::io::IsTerminal;
     let to_term = !tuios::inside() && std::io::stderr().is_terminal();
+    // A hotkey outside tuios: a floating window with the live words, where the system has one.
+    let mut overlay = if tuios::inside() || to_term { None } else { crate::overlay::Overlay::open() };
     let mut sounded = false;
+    let mut shown = Instant::now() - Duration::from_secs(1);
     let mut show = |s: Show| {
         // A sound once the microphone is on and when it stops, so a key with no window still says what it does.
         if !sounded && matches!(s, Show::Loading | Show::Live { .. }) {
             sounded = true;
             output::sound("start");
-            // A window-manager key has no window: say so on screen too, without waiting for it.
-            if !tuios::inside() && !to_term {
+            // No floating window (Wayland): say so on screen another way, without waiting for it.
+            if !tuios::inside() && !to_term && overlay.is_none() {
                 std::thread::spawn(|| output::desktop_notify("listening: press the key again to stop"));
             }
         }
         if matches!(s, Show::Finishing) {
             output::sound("stop");
+        }
+        if let Some(o) = overlay.as_mut() {
+            o.pump();
+            if shown.elapsed() >= Duration::from_millis(100) || matches!(s, Show::Finishing) {
+                shown = Instant::now();
+                let (status, words) = match &s {
+                    Show::Download(what, p) => (format!("⇣ fetching {what} (once)  {p}%"), String::new()),
+                    Show::Loading => ("● listening   loading the model, keep talking".to_string(), String::new()),
+                    Show::Live { secs, lang, done, open, .. } => {
+                        let name = crate::langs::name(lang).unwrap_or(lang);
+                        let head = format!("● listening  {}:{:02}   {name}", *secs as u32 / 60, *secs as u32 % 60);
+                        let words = format!("{done} {open}").trim().to_string();
+                        (head, if words.is_empty() { "say something…".into() } else { words })
+                    }
+                    Show::Finishing => ("● finishing…".to_string(), String::new()),
+                };
+                o.set(&status, &words);
+            }
         }
         // The daemon takes 8 UI updates a second; 3 is plenty for a dock cell.
         if drawn.elapsed() < Duration::from_millis(330) && !matches!(s, Show::Finishing) {
@@ -126,7 +176,10 @@ fn record(cfg: &Config) -> Result<(), String> {
             }
         });
     }
-    let Some(text) = recorder::record(cfg, &mut next, &mut show)? else {
+    let result = recorder::record(cfg, &mut next, &mut show);
+    drop(show);
+    drop(overlay); // gone before the words are typed
+    let Some(text) = result? else {
         return Ok(());
     };
     if to_term {
@@ -136,6 +189,7 @@ fn record(cfg: &Config) -> Result<(), String> {
         tuios::notify("heard nothing", "warning");
         if !tuios::inside() {
             output::desktop_notify("heard nothing: is the microphone allowed for this app?");
+            output::log("heard nothing (if you spoke: the microphone may not be allowed for the app that ran yapyap)");
         }
         return Ok(());
     }
