@@ -25,12 +25,13 @@ The plugin uses the yapyap on your computer, and installs it if there is none.
 ## Use
 
 - `yapyap popup`: a small terminal popup with a live level meter and your words as you talk; Enter to finish,
-  Esc to cancel. The text goes to the clipboard, or `--paste` pastes it, or `--print` prints it.
-- `yapyap toggle`: no window. Run it once to start and again to stop; bind it to a window-manager key.
+  Esc to cancel. `yapyap type` then types the words into the app you were in.
+- `yapyap toggle`: no window. Run it once to start and again to stop: the words are typed into the field you were in.
+  Bind it to a window-manager key.
 - `yapyap transcribe file.wav`: transcribe a recording.
 - `yapyap languages hi en`: change your languages. With several, each recording works out which one you speak.
 
-On macOS, allow the microphone for your terminal the first time, and Accessibility if you use `--paste`. The
+On macOS, allow the microphone for your terminal the first time, and Accessibility so yapyap can type the words for you. The
 binaries are not signed with an Apple Developer ID: the install script avoids Gatekeeper, but a file downloaded in
 a browser needs `xattr -d com.apple.quarantine yapyap` once.
 

@@ -14,8 +14,8 @@ yapyap is one small binary for macOS, Linux and Windows, with a [tuios](https://
 
 | Command | What you see | Where the words go |
 |---|---|---|
-| `yapyap popup` | A small terminal popup: a pulsing dot, a level meter and the words as you say them. Enter finishes, Esc cancels. | In tuios: typed into the pane you came from. Elsewhere: the clipboard (`--paste` also pastes, `--print` prints). |
-| `yapyap toggle` | Nothing, or the tuios dock cell with the live words. Run it again to stop. | Pasted where you were, or typed into the tuios pane. |
+| `yapyap popup` | A small terminal popup: a pulsing dot, a level meter and the words as you say them. Enter finishes, Esc cancels. | In tuios: typed into the pane you came from. Elsewhere: printed, and kept for `yapyap type`, which types them into the app you were in (`--copy` copies them, `--paste` pastes). |
+| `yapyap toggle` | Nothing, or the tuios dock cell with the live words. Run it again to stop. | Typed straight into the field you were in (no clipboard), or into the tuios pane. |
 | `yapyap transcribe FILE.wav` | | stdout |
 
 The models for your languages (30-40 MB a pack) come from Hugging Face once, are checked against their SHA-256,
@@ -56,23 +56,25 @@ languages inside one sentence (Hinglish) goes to the language it hears most; Tin
 
 ## A hotkey from your window manager
 
-A window-manager key opens a small floating terminal that runs the popup. When you press Enter the window closes,
-focus goes back where you were, and `yapyap paste` pastes. AeroSpace on macOS, with Ghostty:
+A window-manager key opens a small floating terminal that runs the popup, so you see the words as you speak. When you
+press Enter the window closes, focus goes back where you were, and `yapyap type` types the words into that field. AeroSpace on macOS, with Ghostty:
 
 ```toml
 # ~/.aerospace.toml
 [mode.main.binding]
-alt-v = 'exec-and-forget sh -c "open -nWa Ghostty --args --title=yapyap -e yapyap popup && yapyap paste"'
+alt-v = 'exec-and-forget sh -c "open -nWa Ghostty --args --title=yapyap -e yapyap popup && yapyap type"'
 
 [[on-window-detected]]
 if.window-title-regex-substring = 'yapyap'
 run = 'layout floating'
 ```
 
-Any terminal works (kitty, WezTerm, Alacritty). For no window at all, bind the key to `yapyap toggle` instead.
+Any terminal works (kitty, WezTerm, Alacritty). For no window at all, bind the key to `yapyap toggle` instead: press it in a text field, talk, press it again,
+and the words are typed there.
 
-On macOS, allow the microphone for your terminal the first time, and Accessibility for the paste
-(System Settings > Privacy & Security).
+On macOS, allow the microphone the first time, for your terminal or for the app that runs yapyap (AeroSpace for a
+hotkey). Typing the words needs Accessibility for that same app, which AeroSpace already has (System Settings >
+Privacy & Security).
 
 ## tuios
 
