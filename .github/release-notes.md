@@ -23,7 +23,8 @@ tuios plugins install REPO@TAG
 The plugin uses the yapyap on your computer, and installs it if there is none.
 
 Android (early): download `yapyap-android.apk` below, open yapyap and follow its setup. It adds a keyboard with a
-mic key that works in any app.
+mic key, and an optional floating mic bubble over your usual keyboard; both work in any app, in as many languages
+as you pick.
 
 ## Use
 

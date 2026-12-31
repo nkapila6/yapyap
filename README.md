@@ -176,15 +176,17 @@ what went wrong if nothing happens.
 
 ## Android
 
-An early keyboard app: one big mic key, your words appear in the field as you talk, and it works in any app. The
-same TinyASR models run on the phone. Download `yapyap-android.apk` from the
-[latest release](https://github.com/nkapila6/yapyap/releases/latest), open yapyap, and follow its four setup steps.
+An early app with two ways to dictate in any app: a keyboard with one big mic key, or a floating bubble over the
+keyboard you already use. Your words appear as you talk, in any of the languages you pick, and switching between them
+is one tap. The same TinyASR models run on the phone. Download `yapyap-android.apk` from the
+[latest release](https://github.com/nkapila6/yapyap/releases/latest), open yapyap, and follow its setup steps.
 More in [android/README.md](android/README.md).
 
 <p>
-  <img src="assets/android/setup.png" alt="yapyap setup: language, microphone, language pack and keyboard, all done" width="260">
-  <img src="assets/android/dictating.png" alt="The yapyap keyboard listening under a message field" width="260">
-  <img src="assets/android/history.png" alt="The history section, kept only on the phone" width="260">
+  <img src="assets/android/setup.png" alt="yapyap setup: three languages, microphone, language packs, keyboard and bubble, all done" width="200">
+  <img src="assets/android/keyboard.png" alt="The yapyap keyboard under a message field, with English, Hindi and Spanish to pick from" width="200">
+  <img src="assets/android/bubble.png" alt="The floating bubble over Gboard, listening, with the words in a card above it" width="200">
+  <img src="assets/android/bubble-languages.png" alt="Holding the bubble to pick the language" width="200">
 </p>
 
 ## Settings
