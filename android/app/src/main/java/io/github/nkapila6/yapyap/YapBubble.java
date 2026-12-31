@@ -87,10 +87,14 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
+    /** The service while it is on, for the quick settings tile. */
+    private static volatile YapBubble running;
+
     @Override
     protected void onServiceConnected() {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         build();
+        running = this;
     }
 
     private void build() {
@@ -168,16 +172,31 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         panel.requestLayout();
     }
 
-    /** Tap to dictate, hold to pick a language, drag to move (it settles on the nearer side). */
+    /** "Hold to talk" in the app: holding the bubble records until it is let go, instead of picking a language. */
+    static boolean holdToTalk(android.content.Context c) {
+        return Models.prefs(c).getBoolean("bubble_hold", false);
+    }
+
+    /** The quick settings tile hides the bubble until it is tapped again. */
+    static boolean hidden(android.content.Context c) {
+        return Models.prefs(c).getBoolean("bubble_hidden", false);
+    }
+
+    /** Tap to dictate, hold to pick a language (or to talk), drag to move (it settles on the nearer side). */
     private void touch(View v) {
         int slop = ViewConfiguration.get(this).getScaledTouchSlop();
         float[] down = new float[2];
         int[] start = new int[2];
-        boolean[] dragging = {false}, held = {false};
+        boolean[] dragging = {false}, held = {false}, talking = {false};
         Runnable hold = () -> {
             held[0] = true;
             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            pickLanguage();
+            if (holdToTalk(this) && !dictation.running()) {
+                talking[0] = true;
+                toggle();
+            } else {
+                pickLanguage();
+            }
         };
         v.setOnTouchListener((view, e) -> {
             switch (e.getActionMasked()) {
@@ -210,6 +229,10 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
                         settle(e.getRawX());
                         main.postDelayed(rest, 1500);
                     }
+                    else if (talking[0]) {
+                        talking[0] = false;
+                        if (dictation.running()) toggle();
+                    }
                     else if (!held[0]) {
                         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                         toggle();
@@ -217,6 +240,10 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
                     return true;
                 case MotionEvent.ACTION_CANCEL:
                     main.removeCallbacks(hold);
+                    if (talking[0]) {
+                        talking[0] = false;
+                        if (dictation.running()) toggle();
+                    }
                     main.postDelayed(rest, 1500);
                     return true;
                 default:
@@ -273,7 +300,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
     public void onAccessibilityEvent(AccessibilityEvent e) {
         if (dictation.running()) return; // keep the bubble while talking, even if focus moves
         AccessibilityNodeInfo f = findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        show(f != null && f.isEditable() && !yapyapKeyboardShowing() && !getPackageName().contentEquals(pkg(f)));
+        show(!hidden(this) && f != null && f.isEditable() && !yapyapKeyboardShowing() && !getPackageName().contentEquals(pkg(f)));
     }
 
     /** The yapyap keyboard has its own mic: no bubble over it. */
@@ -286,6 +313,18 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         return n.getPackageName() == null ? "" : n.getPackageName();
     }
 
+    /** The tile changed {@link #hidden}: follow it now rather than at the next focus change. */
+    static void refresh() {
+        YapBubble b = running;
+        if (b != null) b.main.post(() -> {
+            if (hidden(b)) {
+                if (!b.dictation.running()) b.show(false);
+            } else {
+                b.onAccessibilityEvent(null);
+            }
+        });
+    }
+
     @Override
     public void onInterrupt() {
         dictation.cancel();
@@ -293,6 +332,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
 
     @Override
     public boolean onUnbind(Intent intent) {
+        running = null;
         dictation.cancel();
         show(false);
         return super.onUnbind(intent);
