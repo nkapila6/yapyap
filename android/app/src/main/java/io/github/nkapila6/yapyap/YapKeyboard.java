@@ -83,7 +83,7 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
     private final java.util.List<TextView> letterKeys = new java.util.ArrayList<>();
     private boolean shift, caps;
     private long shiftTapped;
-    private View abcKey, voiceKey;
+    private View abcKey, voiceKey, emojiKey;
     private TextView numKey;
     private View enterKey;
 
@@ -105,7 +105,7 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         status.setEllipsize(TextUtils.TruncateAt.END);
         status.setPadding(dp(44), 0, dp(44), 0);
         top.addView(status, new android.widget.FrameLayout.LayoutParams(-1, dp(34), Gravity.CENTER));
-        View emoji = icon(R.drawable.ic_emoji, "Emoji", v -> setPage(page == EMOJI ? VOICE : EMOJI));
+        View emoji = emojiKey = icon(R.drawable.ic_emoji, "Emoji", v -> setPage(page == EMOJI ? VOICE : EMOJI));
         top.addView(emoji, new android.widget.FrameLayout.LayoutParams(dp(40), dp(34), Gravity.START | Gravity.CENTER_VERTICAL));
         View other = icon(R.drawable.ic_kb_switch, "Switch keyboard", v -> nextKeyboard());
         other.setOnLongClickListener(v -> {
@@ -230,11 +230,36 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         return s;
     }
 
+    /** With the full keyboard off, the keyboard is the orb alone: no letters, numbers or emoji. */
+    static boolean full(android.content.Context c) {
+        return Models.prefs(c).getBoolean("full_keyboard", true);
+    }
+
     private void setPage(int p) {
+        boolean all = full(this);
+        if (!all) p = VOICE;
+        boolean changed = p != page;
         page = p;
-        for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == p ? View.VISIBLE : View.GONE);
-        abcKey.setVisibility(p == VOICE ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < pages.length; i++) {
+            View v = pages[i];
+            if (i == p) {
+                if (changed && v.getVisibility() != View.VISIBLE) {
+                    // The new page fades up and settles; quick enough not to slow typing down.
+                    v.setAlpha(0f);
+                    v.setTranslationY(dp(6));
+                    v.animate().alpha(1f).translationY(0).setDuration(160)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(2f)).start();
+                }
+                v.setVisibility(View.VISIBLE);
+            } else {
+                v.animate().cancel();
+                v.setVisibility(View.GONE);
+            }
+        }
+        abcKey.setVisibility(all && p == VOICE ? View.VISIBLE : View.GONE);
         voiceKey.setVisibility(p == VOICE ? View.GONE : View.VISIBLE);
+        numKey.setVisibility(all ? View.VISIBLE : View.GONE);
+        emojiKey.setVisibility(all ? View.VISIBLE : View.INVISIBLE);
         numKey.setText(p == SYMBOLS ? "ABC" : "123");
         if (chips != null && chips.getVisibility() != View.GONE) chips.setVisibility(p == VOICE ? View.VISIBLE : View.INVISIBLE);
         if (p == LETTERS) followField();
@@ -499,6 +524,7 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         }
         if (text.isEmpty()) setStatus("heard nothing, tap and talk");
         else if (!secret) History.add(this, Models.lang(this), app, text);
+        Stats.count(this, text, app, Models.lang(this));
     }
 
     @Override
@@ -587,6 +613,7 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         if (enterKey != null) enterKey.setBackground(keyBg(accent()));
+        if (abcKey != null) setPage(page); // the full keyboard may have been turned on or off
         if (page == LETTERS) followField();
         if (!dictation.running()) idle();
     }
