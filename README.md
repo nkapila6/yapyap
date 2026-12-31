@@ -42,6 +42,21 @@ Windows: download `yapyap-x86_64-pc-windows-msvc.zip` from the
 Linux binaries need the ALSA library at run time (`libasound2`), which most desktops
 already have.
 
+## Permissions
+
+The install script runs `yapyap setup` once, which asks for what yapyap needs. Run it again any time something is
+blocked; no system lets a program grant these to itself, so setup shows the system's own prompt or opens the page.
+
+| System  | Microphone | Typing into other apps |
+|---------|------------|------------------------|
+| macOS   | Allow **yapyap** when asked (Privacy & Security > Microphone) | Switch on **yapyap** in Privacy & Security > Accessibility |
+| Windows | "Let desktop apps access your microphone" in Settings > Privacy & security > Microphone | nothing needed |
+| Linux   | nothing needed (check it is not muted) | install `wtype` (Wayland) or `xdotool` (X11) |
+
+On macOS hotkeys run yapyap as `~/Applications/yapyap.app`, so the permissions belong to it and not to your window
+manager. After `yapyap update` macOS may want Accessibility again: if typing stops, remove yapyap from that list with
+− and run `yapyap setup`.
+
 ## Languages
 
 ```sh
