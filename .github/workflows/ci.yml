@@ -60,10 +60,6 @@ jobs:
             go install github.com/Gaurav-Gosain/tuios/cmd/tuios@main
             echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           fi
-      - name: Build the plugin binary
-        run: |
-          sudo apt-get update && sudo apt-get install -y libasound2-dev
-          cargo build --release --locked
       - run: tuios plugins check .
 
   release:
