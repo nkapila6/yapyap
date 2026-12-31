@@ -81,14 +81,12 @@ fn record(cfg: &Config) -> Result<(), String> {
     let to_term = !tuios::inside() && std::io::stderr().is_terminal();
     let mut sounded = false;
     let mut show = |s: Show| {
-        // A sound once the microphone is on, so a window-manager key says it heard you.
+        // A sound once the microphone is on and when it stops, so a key with no window still says what it does.
         if !sounded && matches!(s, Show::Loading | Show::Live { .. }) {
             sounded = true;
-            if !tuios::inside() {
-                output::sound("start");
-            }
+            output::sound("start");
         }
-        if matches!(s, Show::Finishing) && !tuios::inside() {
+        if matches!(s, Show::Finishing) {
             output::sound("stop");
         }
         // The daemon takes 8 UI updates a second; 3 is plenty for a dock cell.
@@ -142,7 +140,9 @@ fn record(cfg: &Config) -> Result<(), String> {
             ("stop", Some((s, p))) => (s, p),
             _ => (t.session, t.pane),
         };
-        return tuios::send_text(session.as_deref(), Some(&pane), &text, cfg.submit);
+        tuios::send_text(session.as_deref(), Some(&pane), &text, cfg.submit)?;
+        tuios::notify(&format!("typed {} words", text.split_whitespace().count()), "info");
+        return Ok(());
     }
     // A window-manager key: focus never moved, so type right where you were.
     output::type_or_copy(&text)
