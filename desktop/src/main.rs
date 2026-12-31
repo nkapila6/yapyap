@@ -47,6 +47,7 @@ USAGE
   yapyap paste                       Press the paste shortcut in the focused app.
   yapyap stats                       Your words, streak, last two weeks and languages.
   yapyap color [NAME]                The accent: coral, violet, teal, blue, amber or graphite.
+  yapyap orb [STYLE]                 How the orb in the card moves: aura, bars, rings, orbit or calm.
   yapyap hotkey [KEYS]               The key for `listen`, such as ctrl+alt+y or f9.
   yapyap sounds on|off               The chimes when listening starts and stops.
   yapyap words [add HEARD=TYPED | remove HEARD]
@@ -66,7 +67,7 @@ CONFIG
   A flat TOML file; `yapyap config` prints its path. Every key is optional:
     languages = [\"hi\", \"en\"]   hotwords = [\"tuios\", \"Claude\"]   device = \"\"
     max_seconds = 300   submit = false   target = \"start\"
-    color = \"coral\"   sounds = true   hotkey = \"ctrl+alt+y\"   stats = true
+    color = \"coral\"   orb = \"aura\"   sounds = true   hotkey = \"ctrl+alt+y\"   stats = true
     words = [\"yap yap=yapyap\"]
   With more than one language, each recording works out which one you speak.
 
@@ -140,6 +141,23 @@ fn main() {
                     println!("\x1b[38;2;{r};{g};{b}m●\x1b[0m {n}{}", if n == now { "  (yours)" } else { "" });
                 }
                 println!("\nPick one with `yapyap color teal`.");
+                Ok(())
+            }
+            "orb" if pos.len() > 1 => {
+                let style = pos[1].to_lowercase();
+                if !ui::orb::STYLES.contains(&style.as_str()) {
+                    return Err(format!("the orb styles are {}", ui::orb::STYLES.join(", ")));
+                }
+                let path = Config::save_key("orb", &format!("{style:?}"))?;
+                eprintln!("orb: {style} (saved in {}); `yapyap overlay-test` shows it", path.display());
+                Ok(())
+            }
+            "orb" => {
+                let now = Config::load()?.orb;
+                for s in ui::orb::STYLES {
+                    println!("{s}{}", if s == now { "  (yours)" } else { "" });
+                }
+                println!("\nPick one with `yapyap orb rings`; `yapyap overlay-test` shows it.");
                 Ok(())
             }
             "hotkey" if pos.len() > 1 => {
@@ -276,9 +294,20 @@ fn main() {
                 while t0.elapsed().as_secs() < 10 {
                     let n = (t0.elapsed().as_millis() / 120) as usize;
                     let shown: Vec<&str> = words.split(' ').take(n).collect();
-                    o.set(&format!("● listening  0:{:02}   English", t0.elapsed().as_secs()), &shown.join(" "));
+                    let secs = t0.elapsed().as_secs_f32();
+                    let (phase, head) = if secs < 1.5 {
+                        (ui::orb::Phase::Loading, "loading the model, keep talking".to_string())
+                    } else if secs > 8.5 {
+                        (ui::orb::Phase::Finishing, "finishing…".to_string())
+                    } else {
+                        (ui::orb::Phase::Listening, format!("listening   0:{:02}   English", secs as u32))
+                    };
+                    // A made-up voice: bursts of talk with short pauses.
+                    let talk = if (secs * 0.9).sin() > -0.35 { 1.0 } else { 0.0 };
+                    let level = talk * (0.25 + 0.15 * (secs * 5.3).sin() * (secs * 1.7).sin()).max(0.0);
+                    o.set(phase, &head, &shown.join(" "), level);
                     o.pump();
-                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    std::thread::sleep(std::time::Duration::from_millis(16));
                 }
                 Ok(())
             }

@@ -29,6 +29,8 @@ pub struct Config {
     pub models_url: String,
     /// The accent colour, as in the Android app: coral, violet, teal, blue, amber or graphite.
     pub color: String,
+    /// How the orb in the floating card moves, as in the Android app: aura, bars, rings, orbit or calm.
+    pub orb: String,
     /// A short sound when listening starts, when it stops, and when it is cancelled.
     pub sounds: bool,
     /// The key `yapyap listen` waits for, such as `ctrl+alt+y` or `cmd+shift+y`.
@@ -52,6 +54,7 @@ impl Default for Config {
             beam: tinyasr::DEFAULT_BEAM,
             models_url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models".into(),
             color: "coral".into(),
+            orb: "aura".into(),
             sounds: true,
             hotkey: if cfg!(target_os = "macos") { "cmd+shift+space" } else { "ctrl+alt+y" }.into(),
             stats: true,
@@ -106,6 +109,12 @@ impl Config {
                     if !crate::theme::COLORS.iter().any(|(n, _)| *n == c.color) {
                         let names: Vec<&str> = crate::theme::COLORS.iter().map(|(n, _)| *n).collect();
                         return Err(at(format!("color is one of {}", names.join(", "))));
+                    }
+                }
+                "orb" => {
+                    c.orb = string(v).map_err(at)?.to_lowercase();
+                    if !crate::ui::orb::STYLES.contains(&c.orb.as_str()) {
+                        return Err(at(format!("orb is one of {}", crate::ui::orb::STYLES.join(", "))));
                     }
                 }
                 "sounds" => c.sounds = boolean(v).map_err(at)?,

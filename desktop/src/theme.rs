@@ -31,6 +31,13 @@ pub fn accent() -> (u8, u8, u8) {
     *A.get_or_init(|| crate::config::Config::load().map(|c| named(&c.color)).unwrap_or(COLORS[0].1))
 }
 
+/// How the orb moves, read from the config once per run.
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
+pub fn orb_style() -> String {
+    static S: OnceLock<String> = OnceLock::new();
+    S.get_or_init(|| crate::config::Config::load().map(|c| c.orb).unwrap_or_else(|_| "aura".into())).clone()
+}
+
 /// The accent mixed `k` (0 to 1) toward black: for dim states, such as the off beat of the pulsing dot.
 pub fn darker(c: (u8, u8, u8), k: f32) -> (u8, u8, u8) {
     let f = |v: u8| (v as f32 * (1.0 - k)) as u8;
