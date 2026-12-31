@@ -3,6 +3,7 @@
 mod audio;
 mod config;
 mod engine;
+mod keys;
 mod langs;
 mod models;
 mod output;
@@ -20,10 +21,13 @@ const HELP: &str = "\
 yapyap: on-device dictation with Telegram's TinyASR. Nothing leaves your machine.
 
 USAGE
-  yapyap popup [--print] [--paste]   Terminal popup: live words, Enter to finish, Esc to cancel.
+  yapyap popup [--copy] [--paste]    Terminal popup: live words, Enter to finish, Esc to cancel.
                                     In tuios the words are typed into the pane you came from;
-                                    elsewhere they are copied (--print: to stdout, --paste: and pasted).
-  yapyap toggle                      No window: the first run records, the next one stops and pastes.
+                                    elsewhere they are printed and kept for `yapyap type`
+                                    (--copy: also copied, --paste: copied and pasted).
+  yapyap type [TEXT]                 Type TEXT, or the popup's last words, into the focused app.
+  yapyap toggle                      No window: the first run records, the next one stops and types
+                                    the words where you were.
                                     In tuios the dock shows the live words.
   yapyap stop | cancel               Finish or drop a running toggle recording.
   yapyap paste                       Press the paste shortcut in the focused app.
@@ -80,7 +84,13 @@ fn main() {
                 Ok(())
             }
             "popup" if flag("--gui") => Err("there is no native window yet; run `yapyap popup` in a terminal".into()),
-            "popup" => popup(&cfg()?, flag("--print"), flag("--paste")),
+            "popup" => popup(&cfg()?, flag("--copy"), flag("--paste")),
+            "type" => {
+                let text = if pos.len() > 1 { pos[1..].join(" ") } else { output::take_last().ok_or("no recent words to type")? };
+                // Give the window that was closed a moment to hand the focus back.
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                keys::type_text(&text)
+            }
             "toggle" => toggle::toggle(&cfg()?),
             "stop" | "cancel" => {
                 if !toggle::running() {
@@ -178,7 +188,7 @@ fn progress(what: &str, pct: u32) {
     }
 }
 
-fn popup(cfg: &Config, print: bool, paste: bool) -> Result<(), String> {
+fn popup(cfg: &Config, copy: bool, paste: bool) -> Result<(), String> {
     let names: Vec<&str> = cfg.languages.iter().map(|c| langs::name(c).unwrap_or(c)).collect();
     let text = {
         let ui = std::cell::RefCell::new(tui::Popup::new(names.join(" / ")));
@@ -188,11 +198,18 @@ fn popup(cfg: &Config, print: bool, paste: bool) -> Result<(), String> {
     let Some(text) = text.filter(|t| !t.is_empty()) else {
         return Ok(());
     };
-    if print {
-        println!("{text}");
-        return Ok(());
+    if let Some(t) = output::tuios_target() {
+        return tuios::send_text(t.session.as_deref(), Some(&t.pane), &text, cfg.submit);
     }
-    output::deliver(&text, cfg.submit, paste).map(|_| ())
+    output::save_last(&text);
+    println!("{text}");
+    if copy || paste {
+        output::copy(&text)?;
+    }
+    if paste {
+        output::paste()?;
+    }
+    Ok(())
 }
 
 /// Runs the install script again into the folder this binary is in, keeping the chosen languages.
