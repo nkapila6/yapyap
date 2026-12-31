@@ -13,7 +13,7 @@ grants = ["write", "ui"]
 
 # Uses the yapyap installed on this computer; installs the latest release if there is none.
 [[build]]
-command = ["sh", "bin/setup"]
+command = ["sh", "plugins/tuios/bin/setup"]
 
 [[cell]]
 id = "mic"
@@ -23,7 +23,7 @@ side = "right"
 [[process]]
 id = "cell"
 run = "startup"
-command = ["bin/yapyap", "cell"]
+command = ["plugins/tuios/bin/yapyap", "cell"]
 
 # Windowless: run once to start, again to stop. The dock shows the live words,
 # then they are typed into the pane that had the focus.
@@ -32,13 +32,13 @@ id = "toggle"
 run = "action"
 title = "Dictate (start / stop)"
 description = "Talk, then run it again to type the words into the focused pane"
-command = ["bin/yapyap", "toggle"]
+command = ["plugins/tuios/bin/yapyap", "toggle"]
 
 [[process]]
 id = "cancel"
 run = "action"
 title = "Cancel dictation"
-command = ["bin/yapyap", "cancel"]
+command = ["plugins/tuios/bin/yapyap", "cancel"]
 
 # The popup: live words in a small window, Enter to type them into the pane.
 [[process]]
@@ -48,4 +48,4 @@ title = "Dictate in a popup"
 placement = "popup"
 width = 72
 height = 10
-command = ["bin/yapyap", "popup"]
+command = ["plugins/tuios/bin/yapyap", "popup"]

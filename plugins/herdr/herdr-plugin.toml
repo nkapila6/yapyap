@@ -1,5 +1,5 @@
 # herdr plugin for yapyap: dictate into the focused pane. Install with
-#   herdr plugin install nkapila6/yapyap/herdr
+#   herdr plugin install nkapila6/yapyap/plugins/herdr
 # It runs the yapyap on your PATH (install it first: see the README).
 id = "nkapila6.yapyap"
 name = "yapyap"
