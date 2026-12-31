@@ -37,6 +37,8 @@ public class SetupActivity extends Activity {
     private Button clearButton;
     private TextView downloadNote;
     private Orb preview;
+    /** Redraws each row of choices, so a new colour shows on all of them. */
+    private final List<Runnable> repaints = new ArrayList<>();
     private boolean downloading;
     /** The colours of the light or dark look: background, text, softer text, notes, faint text, cards, outlines, done, danger. */
     private int bg, ink, soft, noteInk, faint, cardBg, line, okBg, okInk, danger;
@@ -245,9 +247,9 @@ public class SetupActivity extends Activity {
         switchButton.setText("Switch to yapyap now");
         GradientDrawable coral = new GradientDrawable();
         coral.setCornerRadius(dp(10));
-        coral.setStroke(dp(2), YapKeyboard.CORAL);
+        coral.setStroke(dp(2), accent());
         switchButton.setBackground(coral);
-        switchButton.setTextColor(YapKeyboard.CORAL);
+        switchButton.setTextColor(accent());
         switchButton.setVisibility(on ? View.VISIBLE : View.GONE);
         done(bubbleButton, YapBubble.on(this), "✓  Floating bubble is on", "Turn on the floating bubble");
         refreshHistory();
@@ -375,6 +377,11 @@ public class SetupActivity extends Activity {
         return t;
     }
 
+    /** The colour picked for the orb: the app's buttons and choices use it too. */
+    private int accent() {
+        return Orb.COLORS[Orb.colorChoice(this)];
+    }
+
     private TextView label(String s) {
         TextView t = text(s, 14, soft);
         t.setPadding(0, dp(12), 0, dp(6));
@@ -408,12 +415,17 @@ public class SetupActivity extends Activity {
             c.setOnClickListener(v -> {
                 Models.prefs(this).edit().putInt(pref, pick).apply();
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
-                for (int j = 0; j < all.length; j++) chip(all[j], j == pick);
+                for (Runnable r : repaints) r.run();
                 preview.applyLook();
                 preview.pop();
+                refresh(); // the buttons take the new colour too
             });
             chip(c, i == current);
         }
+        repaints.add(() -> {
+            int now = Models.prefs(this).getInt(pref, 0);
+            for (int j = 0; j < all.length; j++) chip(all[j], j == now);
+        });
         return scroll;
     }
 
@@ -421,7 +433,7 @@ public class SetupActivity extends Activity {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(18));
         if (on) bg.setColor(cardBg);
-        bg.setStroke(dp(on ? 2 : 1), on ? YapKeyboard.CORAL : line);
+        bg.setStroke(dp(on ? 2 : 1), on ? accent() : line);
         c.setBackground(bg);
         c.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     }
@@ -456,7 +468,7 @@ public class SetupActivity extends Activity {
         b.setEnabled(!ok);
         GradientDrawable fill = new GradientDrawable();
         fill.setCornerRadius(dp(10));
-        fill.setColor(ok ? okBg : YapKeyboard.CORAL);
+        fill.setColor(ok ? okBg : accent());
         b.setBackground(fill);
         b.setTextColor(ok ? okInk : Color.WHITE);
     }

@@ -233,6 +233,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         p.width = p.height = dp(SIZES[i] * 3);
         bubble.setLayoutParams(p);
         bubble.applyLook();
+        cardStatus.setTextColor(Orb.COLORS[Orb.colorChoice(this)]);
     }
 
     /** Solid while touched, talking or picking a language; see-through otherwise. */
