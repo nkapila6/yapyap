@@ -110,7 +110,6 @@ fn record(cfg: &Config) -> Result<(), String> {
         };
         return tuios::send_text(session.as_deref(), Some(&pane), &text, cfg.submit);
     }
-    // A window-manager key: focus never moved, so paste right where you were.
-    output::copy(&text)?;
-    output::paste()
+    // A window-manager key: focus never moved, so type right where you were.
+    output::type_or_copy(&text)
 }
