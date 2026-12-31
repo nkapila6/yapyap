@@ -85,6 +85,10 @@ fn record(cfg: &Config) -> Result<(), String> {
         if !sounded && matches!(s, Show::Loading | Show::Live { .. }) {
             sounded = true;
             output::sound("start");
+            // A window-manager key has no window: say so on screen too, without waiting for it.
+            if !tuios::inside() && !to_term {
+                std::thread::spawn(|| output::desktop_notify("listening: press the key again to stop"));
+            }
         }
         if matches!(s, Show::Finishing) {
             output::sound("stop");
