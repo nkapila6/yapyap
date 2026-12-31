@@ -170,6 +170,7 @@ fn main() {
                 Ok(())
             }
             "update" => update(),
+            "can-type" => std::process::exit(if keys::ready(false).is_ok() { 0 } else { 1 }),
             "setup" => setup::run(&cfg()?, flag("--in-app")),
             "overlay-test" => {
                 let mut o = overlay::Overlay::open().ok_or("no floating window on this system")?;
