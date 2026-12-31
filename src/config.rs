@@ -1,17 +1,16 @@
 //! Settings and folders.
 //!
 //! The config is a flat TOML file of `key = value` lines (strings, numbers, true/false, lists of strings), read by
-//! the small parser below rather than a TOML crate. Inside tuios the folders come from `TUIOS_PLUGIN_CONFIG_DIR` and
-//! `TUIOS_PLUGIN_STATE_DIR`; elsewhere they are the usual per-user places.
+//! the small parser below rather than a TOML crate. The command line and the tuios plugin share the config and the
+//! models, in the usual per-user places.
 
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// The TinyASR language pack: a file name in `models/` on Hugging Face without `.tzf.gz`.
-    pub model: String,
-    /// The one language to recognise, a code the pack has (`en`, `es`, ...).
-    pub language: String,
+    /// The languages you speak, as codes (`yapyap languages` lists them). With more than one, each recording finds
+    /// out which of them it is in. Only the packs these need are downloaded.
+    pub languages: Vec<String>,
     /// tuios: `false` types the words and leaves them for you to send; `true` sends them to the agent.
     pub submit: bool,
     /// tuios: which pane gets the words, `start` (focused when you began) or `stop` (focused when you stopped).
@@ -33,8 +32,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            model: "en-es-it-pt".into(),
-            language: "en".into(),
+            languages: vec!["en".into()],
             submit: false,
             target: "start".into(),
             max_seconds: 300,
@@ -72,8 +70,9 @@ impl Config {
             let (k, v) = line.split_once('=').ok_or_else(|| at("expected key = value".into()))?;
             let (k, v) = (k.trim(), v.trim());
             match k {
-                "model" => c.model = string(v).map_err(at)?,
-                "language" => c.language = string(v).map_err(at)?,
+                "languages" => c.languages = list(v).map_err(at)?,
+                // the one-language spelling of 0.0.1 and earlier
+                "language" => c.languages = vec![string(v).map_err(at)?],
                 "submit" => c.submit = boolean(v).map_err(at)?,
                 "target" => {
                     c.target = string(v).map_err(at)?;
@@ -93,12 +92,45 @@ impl Config {
         Ok(c)
     }
 
+    /// Saves `languages` in the config file, keeping every other line as it is.
+    pub fn save_languages(langs: &[String]) -> Result<PathBuf, String> {
+        let path = Self::path();
+        let old = match std::fs::read_to_string(&path) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
+        let value = format!("[{}]", langs.iter().map(|l| format!("{l:?}")).collect::<Vec<_>>().join(", "));
+        let new = with_key(&old, "languages", &value, &["language"]);
+        Self::parse(&new).map_err(|e| format!("{}: {e}", path.display()))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(&path, new).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(path)
+    }
+
     pub fn threads(&self) -> usize {
         if self.threads > 0 {
             return self.threads;
         }
         std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
     }
+}
+
+/// `src` with `key = value` as its last line, without any earlier line for `key` or for the keys in `drop`.
+fn with_key(src: &str, key: &str, value: &str, drop: &[&str]) -> String {
+    let mut out = String::new();
+    for line in src.lines() {
+        let k = strip_comment(line).split_once('=').map(|(k, _)| k.trim());
+        if k.is_some_and(|k| k == key || drop.contains(&k)) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out.push_str(&format!("{key} = {value}\n"));
+    out
 }
 
 /// Drops a `#` comment that is not inside a string.
@@ -187,7 +219,7 @@ fn env_dir(var: &str) -> Option<PathBuf> {
 }
 
 pub fn config_dir() -> PathBuf {
-    env_dir("TUIOS_PLUGIN_CONFIG_DIR")
+    env_dir("YAPYAP_CONFIG_DIR")
         .or_else(|| env_dir("XDG_CONFIG_HOME").map(|d| d.join("yapyap")))
         .or_else(|| env_dir("APPDATA").map(|d| d.join("yapyap")))
         .unwrap_or_else(|| home().join(".config").join("yapyap"))
@@ -195,7 +227,7 @@ pub fn config_dir() -> PathBuf {
 
 /// Models and run-time files. Shared by the standalone tool and the tuios plugin, so the model is fetched once.
 pub fn state_dir() -> PathBuf {
-    env_dir("SAYSO_STATE_DIR")
+    env_dir("YAPYAP_STATE_DIR")
         .or_else(|| env_dir("XDG_STATE_HOME").map(|d| d.join("yapyap")))
         .or_else(|| env_dir("LOCALAPPDATA").map(|d| d.join("yapyap")))
         .unwrap_or_else(|| home().join(".local").join("state").join("yapyap"))
@@ -210,8 +242,7 @@ mod tests {
         let c = Config::parse(
             r#"
             # a comment
-            model = "en-ru-uk"   # trailing comment
-            language = "ru"
+            languages = ["hi", "en"]   # trailing comment
             submit = true
             target = "stop"
             max_seconds = 1_200
@@ -219,8 +250,8 @@ mod tests {
             "#,
         )
         .unwrap();
-        assert_eq!(c.model, "en-ru-uk");
-        assert_eq!(c.language, "ru");
+        assert_eq!(c.languages, ["hi", "en"]);
+        assert_eq!(Config::parse("language = \"ru\"").unwrap().languages, ["ru"]);
         assert!(c.submit);
         assert_eq!(c.target, "stop");
         assert_eq!(c.max_seconds, 1200);
@@ -232,5 +263,15 @@ mod tests {
         assert!(Config::parse("modle = \"x\"").unwrap_err().contains("unknown"));
         assert!(Config::parse("submit = yes").is_err());
         assert!(Config::parse("target = \"middle\"").is_err());
+    }
+
+    #[test]
+    fn sets_one_key_and_keeps_the_rest() {
+        let src = "# mine\nlanguage = \"ru\"\nsubmit = true\n";
+        let out = with_key(src, "languages", "[\"hi\", \"en\"]", &["language"]);
+        assert_eq!(out, "# mine\nsubmit = true\nlanguages = [\"hi\", \"en\"]\n");
+        let c = Config::parse(&out).unwrap();
+        assert_eq!(c.languages, ["hi", "en"]);
+        assert!(c.submit);
     }
 }
