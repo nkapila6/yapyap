@@ -37,6 +37,23 @@ public class SetupActivity extends Activity {
     private Button clearButton;
     private TextView downloadNote;
     private boolean downloading;
+    /** The colours of the light or dark look: background, text, softer text, notes, faint text, cards, outlines, done, danger. */
+    private int bg, ink, soft, noteInk, faint, cardBg, line, okBg, okInk, danger;
+
+    /** Dark unless the person picked light. */
+    static boolean dark(android.content.Context c) {
+        return Models.prefs(c).getBoolean("dark", true);
+    }
+
+    private void palette(boolean dark) {
+        if (dark) {
+            bg = 0xFF121214; ink = 0xFFECECEF; soft = 0xFFB9B9BF; noteInk = 0xFF9A9AA0; faint = 0xFF7E7E85;
+            cardBg = 0xFF1E1E22; line = 0xFF3A3A40; okBg = 0xFF173222; okInk = 0xFF7FD493; danger = 0xFFFF8A80;
+        } else {
+            bg = Color.WHITE; ink = 0xFF1D1D1F; soft = 0xFF444448; noteInk = 0xFF6B6B70; faint = 0xFF8A8A8F;
+            cardBg = 0xFFF6F5F2; line = 0xFFD9D9DE; okBg = 0xFFE7F4EA; okInk = 0xFF1E7B34; danger = 0xFFB3261E;
+        }
+    }
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -44,6 +61,9 @@ public class SetupActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle saved) {
+        boolean dark = dark(this);
+        setTheme(dark ? R.style.Yap : R.style.Yap_Light);
+        palette(dark);
         super.onCreate(saved);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -58,9 +78,22 @@ public class SetupActivity extends Activity {
         TextView title = text("yapyap", 36, YapKeyboard.CORAL);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(dp(10), 0, 0, dp(4));
-        head.addView(title);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        // Light or dark: dark is the default, so the screen is easy on the eyes at night.
+        TextView look = text(dark ? "☀  Light" : "☾  Dark", 14, soft);
+        look.setPadding(dp(14), dp(8), dp(14), dp(8));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setCornerRadius(dp(18));
+        pill.setStroke(dp(1), line);
+        look.setBackground(pill);
+        look.setContentDescription(dark ? "Use the light look" : "Use the dark look");
+        look.setOnClickListener(v -> {
+            Models.prefs(this).edit().putBoolean("dark", !dark).apply();
+            recreate();
+        });
+        head.addView(look);
         col.addView(head);
-        col.addView(text("you yap, it types. Your voice is turned into words on this phone; nothing is sent anywhere.", 16, 0xFF444448));
+        col.addView(text("you yap, it types. Your voice is turned into words on this phone; nothing is sent anywhere.", 16, soft));
 
         col.addView(step("1  Languages"));
         langButton = button(v -> pickLangs());
@@ -74,7 +107,7 @@ public class SetupActivity extends Activity {
         col.addView(step("3  Language packs"));
         downloadButton = button(v -> download());
         col.addView(downloadButton);
-        downloadNote = text("", 14, 0xFF6B6B70);
+        downloadNote = text("", 14, noteInk);
         col.addView(downloadNote);
 
         col.addView(step("4  Keyboard"));
@@ -102,14 +135,14 @@ public class SetupActivity extends Activity {
         Switch keep = new Switch(this);
         keep.setText("Keep what I dictate on this phone");
         keep.setTextSize(15);
-        keep.setTextColor(0xFF1D1D1F);
+        keep.setTextColor(ink);
         keep.setChecked(History.on(this));
         keep.setOnCheckedChangeListener((b, on) -> History.setOn(this, on));
         col.addView(keep);
-        TextView why = text("Saved only here, never sent or backed up. Password fields are never kept. Tap an entry to copy it, hold it to delete it.", 13, 0xFF6B6B70);
+        TextView why = text("Saved only here, never sent or backed up. Password fields are never kept. Tap an entry to copy it, hold it to delete it.", 13, noteInk);
         why.setPadding(0, dp(4), 0, dp(8));
         col.addView(why);
-        historyEmpty = text("Nothing yet. What you dictate shows up here.", 15, 0xFF8A8A8F);
+        historyEmpty = text("Nothing yet. What you dictate shows up here.", 15, faint);
         col.addView(historyEmpty);
         historyList = new LinearLayout(this);
         historyList.setOrientation(LinearLayout.VERTICAL);
@@ -123,12 +156,12 @@ public class SetupActivity extends Activity {
                 .setNegativeButton("Cancel", null)
                 .show());
         clearButton.setText("Clear history");
-        clearButton.setTextColor(0xFFB3261E);
+        clearButton.setTextColor(danger);
         clearButton.setBackgroundColor(Color.TRANSPARENT);
         col.addView(clearButton);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.WHITE);
+        scroll.setBackgroundColor(bg);
         scroll.addView(col);
         // Android 15 draws apps under the status and gesture bars: keep the content clear of them.
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -174,9 +207,9 @@ public class SetupActivity extends Activity {
         langButton.setText(names + "   ▾");
         GradientDrawable outline = new GradientDrawable();
         outline.setCornerRadius(dp(10));
-        outline.setStroke(dp(2), 0xFFD9D9DE);
+        outline.setStroke(dp(2), line);
         langButton.setBackground(outline);
-        langButton.setTextColor(0xFF1D1D1F);
+        langButton.setTextColor(ink);
 
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         done(micButton, mic, "✓  Microphone allowed", "Allow the microphone");
@@ -223,10 +256,10 @@ public class SetupActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFFF6F5F2);
-        bg.setCornerRadius(dp(12));
-        card.setBackground(bg);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setColor(cardBg);
+        fill.setCornerRadius(dp(12));
+        card.setBackground(fill);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.bottomMargin = dp(8);
         card.setLayoutParams(p);
@@ -235,8 +268,8 @@ public class SetupActivity extends Activity {
         StringBuilder meta = new StringBuilder(when);
         if (!e.app.isEmpty()) meta.append("  ·  ").append(e.app);
         meta.append("  ·  ").append(Models.name(e.lang));
-        card.addView(text(meta.toString(), 12, 0xFF8A8A8F));
-        TextView words = text(e.text, 16, 0xFF1D1D1F);
+        card.addView(text(meta.toString(), 12, faint));
+        TextView words = text(e.text, 16, ink);
         words.setPadding(0, dp(4), 0, 0);
         card.addView(words);
 
@@ -329,13 +362,13 @@ public class SetupActivity extends Activity {
     }
 
     private TextView note(String s) {
-        TextView t = text(s, 13, 0xFF6B6B70);
+        TextView t = text(s, 13, noteInk);
         t.setPadding(0, dp(6), 0, 0);
         return t;
     }
 
     private TextView step(String s) {
-        TextView t = text(s, 18, 0xFF1D1D1F);
+        TextView t = text(s, 18, ink);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setPadding(0, dp(28), 0, dp(8));
         return t;
@@ -356,10 +389,10 @@ public class SetupActivity extends Activity {
     private void done(Button b, boolean ok, String yes, String no) {
         b.setText(ok ? yes : no);
         b.setEnabled(!ok);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(10));
-        bg.setColor(ok ? 0xFFE7F4EA : YapKeyboard.CORAL);
-        b.setBackground(bg);
-        b.setTextColor(ok ? 0xFF1E7B34 : Color.WHITE);
+        GradientDrawable fill = new GradientDrawable();
+        fill.setCornerRadius(dp(10));
+        fill.setColor(ok ? okBg : YapKeyboard.CORAL);
+        b.setBackground(fill);
+        b.setTextColor(ok ? okInk : Color.WHITE);
     }
 }
