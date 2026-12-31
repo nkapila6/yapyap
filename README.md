@@ -181,6 +181,12 @@ same TinyASR models run on the phone. Download `yapyap-android.apk` from the
 [latest release](https://github.com/nkapila6/yapyap/releases/latest), open yapyap, and follow its four setup steps.
 More in [android/README.md](android/README.md).
 
+<p>
+  <img src="assets/android/setup.png" alt="yapyap setup: language, microphone, language pack and keyboard, all done" width="260">
+  <img src="assets/android/dictating.png" alt="The yapyap keyboard listening under a message field" width="260">
+  <img src="assets/android/history.png" alt="The history section, kept only on the phone" width="260">
+</p>
+
 ## Settings
 
 `yapyap config` prints where the file lives. Every key is optional:
