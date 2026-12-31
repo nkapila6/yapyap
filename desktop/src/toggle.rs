@@ -115,8 +115,6 @@ fn record(cfg: &Config) -> Result<(), String> {
     let mut overlay = if to_term { None } else { crate::overlay::Overlay::open() };
     let mut sounded = false;
     let mut heard_lang = String::new();
-    let mut levels = vec![0.0f32; 16];
-    let mut shown = Instant::now() - Duration::from_secs(1);
     let mut show = |s: Show| {
         // A sound once the microphone is on and when it stops, so a key with no window still says what it does.
         if !sounded && matches!(s, Show::Loading | Show::Live { .. }) {
@@ -136,25 +134,20 @@ fn record(cfg: &Config) -> Result<(), String> {
             }
         }
         if let Some(o) = overlay.as_mut() {
+            use crate::overlay::Phase;
+            let (phase, status, words, level) = match &s {
+                Show::Download(what, p) => (Phase::Loading, format!("fetching {what} (once)   {p}%"), String::new(), 0.0),
+                Show::Loading => (Phase::Loading, "listening   loading the model, keep talking".to_string(), String::new(), 0.0),
+                Show::Live { secs, lang, done, open, level } => {
+                    let name = crate::langs::name(lang).unwrap_or(lang);
+                    let head = format!("listening   {}:{:02}   {name}", *secs as u32 / 60, *secs as u32 % 60);
+                    let words = format!("{done} {open}").trim().to_string();
+                    (Phase::Listening, head, if words.is_empty() { "say something…".into() } else { words }, *level)
+                }
+                Show::Finishing => (Phase::Finishing, "finishing…".to_string(), String::new(), 0.0),
+            };
+            o.set(phase, &status, &words, level);
             o.pump();
-            if shown.elapsed() >= Duration::from_millis(100) || matches!(s, Show::Finishing) {
-                shown = Instant::now();
-                let (status, words) = match &s {
-                    Show::Download(what, p) => (format!("⇣ fetching {what} (once)  {p}%"), String::new()),
-                    Show::Loading => ("● listening   loading the model, keep talking".to_string(), String::new()),
-                    Show::Live { secs, lang, done, open, level } => {
-                        let name = crate::langs::name(lang).unwrap_or(lang);
-                        levels.remove(0);
-                        levels.push(crate::theme::spread(*level));
-                        let wave = crate::theme::wave(&levels, 1).concat();
-                        let head = format!("{wave}  {}:{:02}   {name}", *secs as u32 / 60, *secs as u32 % 60);
-                        let words = format!("{done} {open}").trim().to_string();
-                        (head, if words.is_empty() { "say something…".into() } else { words })
-                    }
-                    Show::Finishing => ("● finishing…".to_string(), String::new()),
-                };
-                o.set(&status, &words);
-            }
         }
         // The daemon takes 8 UI updates a second; 3 is plenty for a dock cell.
         if drawn.elapsed() < Duration::from_millis(330) && !matches!(s, Show::Finishing) {

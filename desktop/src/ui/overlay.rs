@@ -1,5 +1,6 @@
-//! A small floating window with the live words, for `yapyap toggle` from a hotkey. It never takes the keyboard focus,
-//! so the words can be typed into the field you were in when you stop.
+//! A small floating card with the voice orb and the live words, for `yapyap toggle` from a hotkey: the same card and
+//! orb as the Android app's bubble. It never takes the keyboard focus, so the words can be typed into the field you
+//! were in when you stop. The orb is drawn by [crate::ui::orb], the same pixels on every system.
 //!
 //! Each system's own window API, called directly: AppKit on macOS, Win32 on Windows, Xlib on Linux (loaded when it
 //! is there, so a system without X11 still runs yapyap). No crate. Wayland has no standard way to float a window that
@@ -34,13 +35,44 @@ fn tail(text: &str, cols: usize, lines: usize) -> Vec<String> {
 #[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
 const MAX_LINES: usize = 6;
 
-/// The top line: the name, then what it is doing.
-#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
-fn heading(status: &str) -> String {
-    format!("yapyap   {status}")
+pub use crate::ui::orb::Phase;
+pub use imp::Overlay;
+
+/// What the card shows, handed from the recorder to whatever draws the card.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct Shared {
+    alive: bool,
+    /// The words or the status changed since the card was last laid out.
+    changed: bool,
+    phase: Phase,
+    /// The loudest level heard since the last frame.
+    level: f32,
+    status: String,
+    text: String,
 }
 
-pub use imp::Overlay;
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Shared {
+    fn new() -> Shared {
+        Shared { alive: true, changed: true, phase: Phase::Loading, level: 0.0, status: String::new(), text: String::new() }
+    }
+
+    fn update(&mut self, phase: Phase, status: &str, text: &str, level: f32) {
+        if self.status != status || self.text != text {
+            self.status = status.to_string();
+            self.text = text.to_string();
+            self.changed = true;
+        }
+        self.phase = phase;
+        self.level = self.level.max(level);
+    }
+}
+
+/// The orb's square at the left of the card, and the orb's radius in it, in points.
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
+const ORB_BOX: f64 = 84.0;
+#[cfg_attr(not(any(target_os = "macos", windows, target_os = "linux")), allow(dead_code))]
+const ORB_CORE: f32 = 20.0;
 
 #[cfg(target_os = "macos")]
 mod imp {
@@ -73,6 +105,13 @@ mod imp {
     unsafe extern "C" {
         fn CGMainDisplayID() -> u32;
         fn CGDisplayBounds(display: u32) -> Rect;
+        fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
+        fn CGColorSpaceRelease(space: *mut c_void);
+        fn CGBitmapContextCreate(data: *mut c_void, w: usize, h: usize, bits: usize, row: usize, space: *mut c_void,
+            info: u32) -> *mut c_void;
+        fn CGBitmapContextCreateImage(ctx: *mut c_void) -> *mut c_void;
+        fn CGContextRelease(ctx: *mut c_void);
+        fn CGImageRelease(img: *mut c_void);
     }
 
     fn cls(name: &str) -> Id {
@@ -118,10 +157,21 @@ mod imp {
         panel: Id,
         status: Id,
         text: Id,
+        /// The orb's view: each frame its layer shows a new picture of the orb.
+        orbv: Id,
+        orb: Orb,
+        last: Instant,
+        shared: Shared,
     }
 
-    const W: f64 = 560.0;
-    const H: f64 = 72.0; // with one line of words; each more line adds LINE
+    use super::{ORB_BOX, ORB_CORE, Phase, Shared};
+    use crate::ui::orb::{Canvas, Orb};
+    use std::time::Instant;
+
+    const W: f64 = 580.0;
+    const H: f64 = 80.0; // with one line of words; each more line adds LINE
+    const TX: f64 = ORB_BOX;
+    const TW: f64 = W - ORB_BOX - 18.0;
     const LINE: f64 = 20.0;
     const BOTTOM: f64 = 96.0;
 
@@ -165,7 +215,7 @@ mod imp {
                     bgg as f64 / 255.0 => f64, bb as f64 / 255.0 => f64, 0.96f64 => f64; Id);
                 let cg: Id = msg!(bg, "CGColor"; Id);
                 let _: () = msg!(layer, "setBackgroundColor:", cg => Id; ());
-                let _: () = msg!(layer, "setCornerRadius:", 14.0f64 => f64; ());
+                let _: () = msg!(layer, "setCornerRadius:", 16.0f64 => f64; ());
 
                 let status: Id = msg!(cls("NSTextField"), "labelWithString:", nsstring("● listening") => Id; Id);
                 let (ar, ag, ab) = crate::theme::accent();
@@ -174,23 +224,38 @@ mod imp {
                 let bold: Id = msg!(cls("NSFont"), "boldSystemFontOfSize:", 13.0f64 => f64; Id);
                 let _: () = msg!(status, "setTextColor:", coral => Id; ());
                 let _: () = msg!(status, "setFont:", bold => Id; ());
-                let _: () = msg!(status, "setFrame:", Rect { x: 18.0, y: H - 32.0, w: W - 36.0, h: 18.0 } => Rect; ());
+                let _: () = msg!(status, "setFrame:", Rect { x: TX, y: H - 32.0, w: TW, h: 18.0 } => Rect; ());
 
                 let text: Id = msg!(cls("NSTextField"), "wrappingLabelWithString:", nsstring("") => Id; Id);
                 let white: Id = msg!(cls("NSColor"), "whiteColor"; Id);
                 let font: Id = msg!(cls("NSFont"), "systemFontOfSize:", 15.0f64 => f64; Id);
                 let _: () = msg!(text, "setTextColor:", white => Id; ());
                 let _: () = msg!(text, "setFont:", font => Id; ());
-                let _: () = msg!(text, "setFrame:", Rect { x: 18.0, y: 10.0, w: W - 36.0, h: H - 46.0 } => Rect; ());
+                let _: () = msg!(text, "setFrame:", Rect { x: TX, y: 10.0, w: TW, h: H - 46.0 } => Rect; ());
 
+                let orbv: Id = msg!(cls("NSView"), "alloc"; Id);
+                let orbv: Id = msg!(orbv, "initWithFrame:", Rect { x: 2.0, y: H - ORB_BOX, w: ORB_BOX, h: ORB_BOX } => Rect; Id);
+                let _: () = msg!(orbv, "setWantsLayer:", true => bool; ());
+                let _: Id = msg!(orbv, "autorelease"; Id);
+
+                let _: () = msg!(content, "addSubview:", orbv => Id; ());
                 let _: () = msg!(content, "addSubview:", status => Id; ());
                 let _: () = msg!(content, "addSubview:", text => Id; ());
                 let _: () = msg!(panel, "orderFrontRegardless"; ());
-                Some(Overlay { app, panel, status, text })
+                let orb = Orb::new(crate::theme::accent(), &crate::theme::orb_style());
+                Some(Overlay { app, panel, status, text, orbv, orb, last: Instant::now(), shared: Shared::new() })
             })
         }
 
-        pub fn set(&mut self, status: &str, text: &str) {
+        pub fn set(&mut self, phase: Phase, status: &str, text: &str, level: f32) {
+            self.shared.update(phase, status, text, level);
+            self.orb.set_phase(phase);
+            if level > 0.0 {
+                self.orb.level(level);
+            }
+            if !std::mem::take(&mut self.shared.changed) {
+                return;
+            }
             let lines = super::tail(text, 60, super::MAX_LINES);
             let n = lines.len().max(1) as f64;
             let lines = lines.join("\n");
@@ -200,19 +265,44 @@ mod imp {
                 let f: Rect = msg!(self.panel, "frame"; Rect);
                 if f.h != h {
                     let _: () = msg!(self.panel, "setFrame:display:", Rect { h, ..f } => Rect, true => bool; ());
-                    let _: () = msg!(self.status, "setFrame:", Rect { x: 18.0, y: h - 32.0, w: W - 36.0, h: 18.0 } => Rect; ());
-                    let _: () = msg!(self.text, "setFrame:", Rect { x: 18.0, y: 10.0, w: W - 36.0, h: h - 46.0 } => Rect; ());
+                    let _: () = msg!(self.status, "setFrame:", Rect { x: TX, y: h - 32.0, w: TW, h: 18.0 } => Rect; ());
+                    let _: () = msg!(self.orbv, "setFrame:", Rect { x: 2.0, y: h - ORB_BOX, w: ORB_BOX, h: ORB_BOX } => Rect; ());
+                    let _: () = msg!(self.text, "setFrame:", Rect { x: TX, y: 10.0, w: TW, h: h - 46.0 } => Rect; ());
                 }
-                let status = super::heading(status);
-                let status = status.as_str();
                 let _: () = msg!(self.status, "setStringValue:", nsstring(status) => Id; ());
                 let _: () = msg!(self.text, "setStringValue:", nsstring(&lines) => Id; ());
                 let _: () = msg!(self.panel, "display"; ());
             });
         }
 
-        /// Lets AppKit handle its events. Call it often (every few tens of milliseconds).
+        /// Draws the orb at twice the size, for sharp edges on Retina screens, and hands the picture to its layer.
+        fn draw_orb(&mut self) {
+            let now = Instant::now();
+            self.orb.step((now - self.last).as_secs_f32());
+            self.last = now;
+            let n = (ORB_BOX * 2.0) as usize;
+            let mut c = Canvas::new(n, n);
+            self.orb.draw(&mut c, n as f32 / 2.0, n as f32 / 2.0, ORB_CORE * 2.0);
+            pooled(|| unsafe {
+                let space = CGColorSpaceCreateDeviceRGB();
+                // Premultiplied, alpha first, little-endian: 0xAARRGGBB as the canvas keeps it.
+                let ctx = CGBitmapContextCreate(c.px.as_mut_ptr().cast(), n, n, 8, n * 4, space, 2 | 8192);
+                if !ctx.is_null() {
+                    let img = CGBitmapContextCreateImage(ctx);
+                    if !img.is_null() {
+                        let layer: Id = msg!(self.orbv, "layer"; Id);
+                        let _: () = msg!(layer, "setContents:", img => Id; ());
+                        CGImageRelease(img);
+                    }
+                    CGContextRelease(ctx);
+                }
+                CGColorSpaceRelease(space);
+            });
+        }
+
+        /// Lets AppKit handle its events and moves the orb on. Call it often (every few tens of milliseconds).
         pub fn pump(&mut self) {
+            self.draw_orb();
             pooled(|| unsafe {
                 let past: Id = msg!(cls("NSDate"), "distantPast"; Id);
                 loop {
@@ -239,8 +329,11 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
+    use super::{Phase, Shared};
+    use crate::ui::orb::{Canvas, Orb};
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     type Hwnd = isize;
 
@@ -271,6 +364,22 @@ mod imp {
         private: u32,
     }
 
+    #[repr(C)]
+    struct BitmapInfo {
+        size: u32,
+        width: i32,
+        height: i32,
+        planes: u16,
+        bit_count: u16,
+        compression: u32,
+        size_image: u32,
+        x_ppm: i32,
+        y_ppm: i32,
+        clr_used: u32,
+        clr_important: u32,
+        colors: [u32; 1],
+    }
+
     #[link(name = "user32")]
     unsafe extern "system" {
         fn RegisterClassExW(c: *const WndClassExW) -> u16;
@@ -278,26 +387,26 @@ mod imp {
             parent: Hwnd, menu: isize, instance: isize, param: *mut c_void) -> Hwnd;
         fn DefWindowProcW(h: Hwnd, m: u32, w: usize, l: isize) -> isize;
         fn ShowWindow(h: Hwnd, cmd: i32) -> i32;
-        fn SetLayeredWindowAttributes(h: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
-        fn SetWindowTextW(h: Hwnd, text: *const u16) -> i32;
-        fn SendMessageW(h: Hwnd, m: u32, w: usize, l: isize) -> isize;
         fn PeekMessageW(msg: *mut Msg, h: Hwnd, min: u32, max: u32, remove: u32) -> i32;
         fn TranslateMessage(msg: *const Msg) -> i32;
         fn DispatchMessageW(msg: *const Msg) -> isize;
         fn DestroyWindow(h: Hwnd) -> i32;
-        fn GetDlgCtrlID(h: Hwnd) -> i32;
-        fn SetWindowPos(h: Hwnd, after: Hwnd, x: i32, y: i32, w: i32, cy: i32, flags: u32) -> i32;
-        fn MoveWindow(h: Hwnd, x: i32, y: i32, w: i32, cy: i32, repaint: i32) -> i32;
         fn GetDC(h: Hwnd) -> isize;
         fn ReleaseDC(h: Hwnd, dc: isize) -> i32;
         fn DrawTextW(dc: isize, text: *const u16, n: i32, rect: *mut [i32; 4], format: u32) -> i32;
         fn SystemParametersInfoW(action: u32, param: u32, out: *mut c_void, ini: u32) -> i32;
+        fn UpdateLayeredWindow(h: Hwnd, dst: isize, pos: *const [i32; 2], size: *const [i32; 2], src: isize,
+            src_pos: *const [i32; 2], key: u32, blend: *const u32, flags: u32) -> i32;
     }
     #[link(name = "gdi32")]
     unsafe extern "system" {
-        fn CreateSolidBrush(color: u32) -> isize;
+        fn CreateCompatibleDC(dc: isize) -> isize;
+        fn CreateDIBSection(dc: isize, info: *const BitmapInfo, usage: u32, bits: *mut *mut c_void, section: isize,
+            offset: u32) -> isize;
+        fn DeleteDC(dc: isize) -> i32;
+        fn DeleteObject(obj: isize) -> i32;
         fn SetTextColor(dc: isize, color: u32) -> u32;
-        fn SetBkColor(dc: isize, color: u32) -> u32;
+        fn SetBkMode(dc: isize, mode: i32) -> i32;
         fn SelectObject(dc: isize, obj: isize) -> isize;
         #[allow(clippy::too_many_arguments)]
         fn CreateFontW(h: i32, w: i32, esc: i32, orient: i32, weight: i32, italic: u32, underline: u32, strike: u32,
@@ -309,73 +418,126 @@ mod imp {
         fn LoadLibraryW(name: *const u16) -> isize;
         fn GetProcAddress(module: isize, name: *const u8) -> *mut c_void;
     }
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn timeBeginPeriod(ms: u32) -> u32;
+        fn timeEndPeriod(ms: u32) -> u32;
+    }
 
-    /// Rounded corners on Windows 11 (dwmapi, loaded when it is there).
-    fn round_corners(h: Hwnd) {
-        unsafe {
-            let dwm = LoadLibraryW(wide("dwmapi.dll").as_ptr());
-            let f = if dwm == 0 { std::ptr::null_mut() } else { GetProcAddress(dwm, c"DwmSetWindowAttribute".as_ptr().cast()) };
-            if !f.is_null() {
-                let set: unsafe extern "system" fn(Hwnd, u32, *const c_void, u32) -> i32 = std::mem::transmute(f);
-                let round: u32 = 2; // DWMWCP_ROUND
-                set(h, 33, (&round as *const u32).cast(), 4); // DWMWA_WINDOW_CORNER_PREFERENCE
-            }
-        }
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
     }
 
     // COLORREF is 0x00BBGGRR.
     fn colorref((r, g, b): (u8, u8, u8)) -> u32 {
         (b as u32) << 16 | (g as u32) << 8 | r as u32
     }
-    const BG: u32 = 0x001D_1818;
-    const WHITE: u32 = 0x00FF_FFFF;
-    const STATUS_ID: isize = 1;
-    const TEXT_ID: isize = 2;
-    static BRUSH: AtomicIsize = AtomicIsize::new(0);
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain([0]).collect()
-    }
 
     unsafe extern "system" fn proc_(h: Hwnd, m: u32, w: usize, l: isize) -> isize {
-        const WM_CTLCOLORSTATIC: u32 = 0x0138;
         const WM_NCHITTEST: u32 = 0x0084;
+        if m == WM_NCHITTEST {
+            return -1; // HTTRANSPARENT: clicks go to the window under it
+        }
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+
+    /// Sharp text and shapes on scaled displays: the window says it draws at the screen's real size, and gets its
+    /// scale, 1 at 96 dots an inch. Both calls are looked up, so an older Windows draws at 1.
+    fn dpi_scale() -> f32 {
         unsafe {
-            match m {
-                WM_CTLCOLORSTATIC => {
-                    let color = if GetDlgCtrlID(l) as isize == STATUS_ID { colorref(crate::theme::accent()) } else { WHITE };
-                    SetTextColor(w as isize, color);
-                    SetBkColor(w as isize, BG);
-                    BRUSH.load(Ordering::Relaxed)
+            let user = LoadLibraryW(wide("user32.dll").as_ptr());
+            if user == 0 {
+                return 1.0;
+            }
+            let aware = GetProcAddress(user, c"SetThreadDpiAwarenessContext".as_ptr().cast());
+            if !aware.is_null() {
+                let f: unsafe extern "system" fn(isize) -> isize = std::mem::transmute(aware);
+                f(-4); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
+            }
+            let dpi = GetProcAddress(user, c"GetDpiForSystem".as_ptr().cast());
+            if dpi.is_null() {
+                return 1.0;
+            }
+            let f: unsafe extern "system" fn() -> u32 = std::mem::transmute(dpi);
+            (f() as f32 / 96.0).max(1.0)
+        }
+    }
+
+    /// The card's window: its own thread draws it about 60 times a second, so the orb moves smoothly even while the
+    /// recogniser is busy.
+    pub struct Overlay {
+        shared: Arc<Mutex<Shared>>,
+        thread: Option<std::thread::JoinHandle<()>>,
+    }
+
+    impl Overlay {
+        pub fn open() -> Option<Overlay> {
+            let shared = Arc::new(Mutex::new(Shared::new()));
+            let (tx, rx) = std::sync::mpsc::channel();
+            let s = shared.clone();
+            let thread = std::thread::spawn(move || {
+                let card = Card::open();
+                let _ = tx.send(card.is_some());
+                if let Some(mut card) = card {
+                    card.run(&s);
                 }
-                WM_NCHITTEST => -1, // HTTRANSPARENT: clicks go to the window under it
-                _ => DefWindowProcW(h, m, w, l),
+            });
+            if rx.recv().unwrap_or(false) {
+                Some(Overlay { shared, thread: Some(thread) })
+            } else {
+                let _ = thread.join();
+                None
+            }
+        }
+
+        pub fn set(&mut self, phase: Phase, status: &str, text: &str, level: f32) {
+            self.shared.lock().unwrap().update(phase, status, text, level);
+        }
+
+        pub fn pump(&mut self) {}
+    }
+
+    impl Drop for Overlay {
+        fn drop(&mut self) {
+            self.shared.lock().unwrap().alive = false;
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
             }
         }
     }
 
-    pub struct Overlay {
+    struct Card {
         hwnd: Hwnd,
-        status: Hwnd,
-        text: Hwnd,
-        font: isize,
+        dc: isize,
+        bitmap: isize,
+        bits: *mut u32,
+        bold: isize,
+        normal: isize,
+        s: f32,
+        /// The window's width, and the most it grows to, in pixels.
+        w: i32,
+        max_h: i32,
+        h: i32,
         x: i32,
         bottom: i32,
-        h: i32,
+        line: i32,
+        /// The card and its words, drawn once per change; each frame adds the orb on top.
+        base: Canvas,
+        orb: Orb,
     }
 
-    const W: i32 = 600;
-    const H: i32 = 76; // with one line of words
-    const LINE: i32 = 25;
+    /// Room round the card for its shadow, the orb's square and the inner padding, at scale 1.
+    const MARGIN: f32 = 16.0;
+    const CARD_W: f32 = 600.0;
+    const ORB_BOX: f32 = super::ORB_BOX as f32;
+    const PAD: f32 = 16.0;
 
-    impl Overlay {
-        pub fn open() -> Option<Overlay> {
+    impl Card {
+        fn open() -> Option<Card> {
+            let s = dpi_scale();
             unsafe {
                 let inst = GetModuleHandleW(std::ptr::null());
-                if BRUSH.load(Ordering::Relaxed) == 0 {
-                    BRUSH.store(CreateSolidBrush(BG), Ordering::Relaxed);
-                }
-                let class = wide("yapyap-overlay");
+                let class = wide("yapyap-card");
                 let wc = WndClassExW {
                     size: std::mem::size_of::<WndClassExW>() as u32,
                     style: 0,
@@ -385,86 +547,190 @@ mod imp {
                     instance: inst,
                     icon: 0,
                     cursor: 0,
-                    background: BRUSH.load(Ordering::Relaxed),
+                    background: 0,
                     menu_name: std::ptr::null(),
                     class_name: class.as_ptr(),
                     icon_sm: 0,
                 };
                 RegisterClassExW(&wc); // fails harmlessly when it is already registered
 
+                let face = wide("Segoe UI");
+                let bold = CreateFontW(-(13.0 * s) as i32, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, face.as_ptr());
+                let normal = CreateFontW(-(17.0 * s) as i32, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, face.as_ptr());
+                let screen = GetDC(0);
+                let dc = CreateCompatibleDC(screen);
+                ReleaseDC(0, screen);
+                SelectObject(dc, normal);
+                let mut r = [0, 0, 1000, 0];
+                DrawTextW(dc, wide("Ag").as_ptr(), -1, &mut r, 0x400); // DT_CALCRECT
+                let line = r[3].max(1);
+
+                let w = ((CARD_W + 2.0 * MARGIN) * s) as i32;
+                let top = (MARGIN + PAD + 22.0) * s;
+                let max_h = (top + (line * super::MAX_LINES as i32) as f32 + (PAD + MARGIN) * s) as i32;
+                let max_h = max_h.max(((ORB_BOX + 2.0 * MARGIN) * s) as i32);
+                let info = BitmapInfo {
+                    size: 40,
+                    width: w,
+                    height: -max_h, // top row first
+                    planes: 1,
+                    bit_count: 32,
+                    compression: 0,
+                    size_image: 0,
+                    x_ppm: 0,
+                    y_ppm: 0,
+                    clr_used: 0,
+                    clr_important: 0,
+                    colors: [0],
+                };
+                let mut bits = std::ptr::null_mut();
+                let bitmap = CreateDIBSection(dc, &info, 0, &mut bits, 0, 0);
+                if bitmap == 0 || bits.is_null() {
+                    DeleteDC(dc);
+                    return None;
+                }
+                SelectObject(dc, bitmap);
+
                 // The bottom of the work area (above the taskbar), centred.
                 let mut work = [0i32; 4];
                 SystemParametersInfoW(0x0030, 0, work.as_mut_ptr().cast(), 0); // SPI_GETWORKAREA
-                let (x, bottom) = ((work[0] + work[2] - W) / 2, work[3] - 48);
-                let y = bottom - H;
-
-                // Topmost, no taskbar button, never activated, see-through to clicks, translucent.
-                let ex = 0x0000_0008 | 0x0000_0080 | 0x0800_0000 | 0x0000_0020 | 0x0008_0000;
+                let x = (work[0] + work[2] - w) / 2;
+                let bottom = work[3] - (32.0 * s) as i32;
+                // Layered (drawn by us, with see-through edges), topmost, no taskbar button, never activated,
+                // see-through to clicks.
+                let ex = 0x0008_0000 | 0x0000_0008 | 0x0000_0080 | 0x0800_0000 | 0x0000_0020;
                 let title = wide("yapyap");
-                let hwnd = CreateWindowExW(ex, class.as_ptr(), title.as_ptr(), 0x8000_0000, x, y, W, H, 0, 0, inst,
-                    std::ptr::null_mut());
+                let h = ((ORB_BOX + 2.0 * MARGIN) * s) as i32;
+                let hwnd = CreateWindowExW(ex, class.as_ptr(), title.as_ptr(), 0x8000_0000, x, bottom - h, w, h, 0, 0,
+                    inst, std::ptr::null_mut());
                 if hwnd == 0 {
+                    DeleteObject(bitmap);
+                    DeleteDC(dc);
                     return None;
                 }
-                SetLayeredWindowAttributes(hwnd, 0, 240, 2); // LWA_ALPHA
-                round_corners(hwnd);
-
-                let stat = wide("STATIC");
-                let empty = wide("");
-                let child = 0x4000_0000 | 0x1000_0000 | 0x80; // WS_CHILD | WS_VISIBLE | SS_NOPREFIX (show "&")
-                let status = CreateWindowExW(0, stat.as_ptr(), empty.as_ptr(), child, 18, 12, W - 36, 20, hwnd,
-                    STATUS_ID, inst, std::ptr::null_mut());
-                let text = CreateWindowExW(0, stat.as_ptr(), empty.as_ptr(), child, 18, 40, W - 36, H - 48, hwnd,
-                    TEXT_ID, inst, std::ptr::null_mut());
-                let face = wide("Segoe UI");
-                let bold = CreateFontW(-15, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
-                let normal = CreateFontW(-18, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
-                SendMessageW(status, 0x0030, bold as usize, 0); // WM_SETFONT
-                SendMessageW(text, 0x0030, normal as usize, 0);
-                ShowWindow(hwnd, 4); // SW_SHOWNOACTIVATE
-                Some(Overlay { hwnd, status, text, font: normal, x, bottom, h: H })
+                let orb = Orb::new(crate::theme::accent(), &crate::theme::orb_style());
+                Some(Card { hwnd, dc, bitmap, bits: bits.cast(), bold, normal, s, w, max_h, h, x, bottom, line,
+                    base: Canvas::new(1, 1), orb })
             }
         }
 
-        pub fn set(&mut self, status: &str, text: &str) {
-            let lines = super::tail(text, 56, super::MAX_LINES).join(" ");
-            let words = wide(&lines);
-            unsafe {
-                // How tall the words are when wrapped at the label's width, at most MAX_LINES lines.
-                let dc = GetDC(self.text);
-                let old = SelectObject(dc, self.font);
-                let mut r = [0, 0, W - 36, 0];
-                DrawTextW(dc, words.as_ptr(), -1, &mut r, 0x400 | 0x10 | 0x800); // CALCRECT | WORDBREAK | NOPREFIX
-                SelectObject(dc, old);
-                ReleaseDC(self.text, dc);
-                let text_h = r[3].clamp(LINE, LINE * super::MAX_LINES as i32);
-                let h = H - LINE + text_h;
-                if h != self.h {
-                    // Grow upwards: the bottom edge stays above the taskbar.
-                    self.h = h;
-                    SetWindowPos(self.hwnd, -1, self.x, self.bottom - h, W, h, 0x10); // topmost, SWP_NOACTIVATE
-                    MoveWindow(self.text, 18, 40, W - 36, text_h + 4, 1);
+        fn run(&mut self, shared: &Mutex<Shared>) {
+            unsafe { timeBeginPeriod(1) };
+            let mut last = Instant::now();
+            let mut shown_once = false;
+            loop {
+                let (alive, changed, phase, level, status, text) = {
+                    let mut sh = shared.lock().unwrap();
+                    let changed = std::mem::take(&mut sh.changed);
+                    let level = std::mem::take(&mut sh.level);
+                    (sh.alive, changed, sh.phase, level, sh.status.clone(), sh.text.clone())
+                };
+                if !alive {
+                    break;
                 }
-                SetWindowTextW(self.status, wide(&super::heading(status)).as_ptr());
-                SetWindowTextW(self.text, words.as_ptr());
+                if changed || !shown_once {
+                    self.layout(&status, &text);
+                }
+                self.orb.set_phase(phase);
+                if level > 0.0 {
+                    self.orb.level(level);
+                }
+                let now = Instant::now();
+                self.orb.step((now - last).as_secs_f32());
+                last = now;
+                self.frame();
+                if !shown_once {
+                    unsafe { ShowWindow(self.hwnd, 4) }; // SW_SHOWNOACTIVATE
+                    shown_once = true;
+                }
+                unsafe {
+                    let mut m: Msg = std::mem::zeroed();
+                    while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
+                        TranslateMessage(&m);
+                        DispatchMessageW(&m);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            unsafe { timeEndPeriod(1) };
+        }
+
+        /// Measures the words, sizes the card to them (growing upwards), and draws the card with its text.
+        fn layout(&mut self, status: &str, text: &str) {
+            let s = self.s;
+            let tx = ((MARGIN + ORB_BOX) * s) as i32;
+            let tw = self.w - tx - ((MARGIN + PAD) * s) as i32;
+            let words = wide(&super::tail(text, 64, super::MAX_LINES).join(" "));
+            unsafe {
+                SelectObject(self.dc, self.normal);
+                let mut r = [0, 0, tw, 0];
+                DrawTextW(self.dc, words.as_ptr(), -1, &mut r, 0x400 | 0x10 | 0x800); // CALCRECT|WORDBREAK|NOPREFIX
+                let text_h = if text.is_empty() { 0 } else { r[3].clamp(self.line, self.line * super::MAX_LINES as i32) };
+                let top = ((MARGIN + PAD) * s) as i32;
+                let words_y = top + (22.0 * s) as i32;
+                let h = (words_y + text_h + ((PAD + MARGIN) * s) as i32)
+                    .max(((ORB_BOX + 2.0 * MARGIN) * s) as i32)
+                    .min(self.max_h);
+                self.h = h;
+
+                // The card on a soft shadow, in the app's near-black.
+                let (w, hh) = (self.w as usize, h as usize);
+                let mut c = Canvas::new(w, hh);
+                let m = MARGIN * s;
+                let (x0, y0, x1, y1) = (m, m, w as f32 - m, hh as f32 - m);
+                for i in (1..=8).rev() {
+                    let g = i as f32 * 1.4 * s;
+                    c.rounded(x0 - g, y0 - g + 3.0 * s, x1 + g, y1 + g + 3.0 * s, 16.0 * s + g, (0, 0, 0), 0.028);
+                }
+                c.rounded(x0, y0, x1, y1, 16.0 * s, crate::theme::BG, 1.0);
+                std::ptr::copy_nonoverlapping(c.px.as_ptr(), self.bits, w * hh);
+
+                // The words, with Windows' own text drawing, into the same pixels.
+                SetBkMode(self.dc, 1); // TRANSPARENT
+                SelectObject(self.dc, self.bold);
+                SetTextColor(self.dc, colorref(crate::theme::accent()));
+                let mut r = [tx, top, tx + tw, words_y];
+                DrawTextW(self.dc, wide(status).as_ptr(), -1, &mut r, 0x20 | 0x800 | 0x8000); // SINGLELINE|NOPREFIX|END_ELLIPSIS
+                if !text.is_empty() {
+                    SelectObject(self.dc, self.normal);
+                    SetTextColor(self.dc, colorref(crate::theme::INK));
+                    let mut r = [tx, words_y, tx + tw, words_y + text_h];
+                    DrawTextW(self.dc, words.as_ptr(), -1, &mut r, 0x10 | 0x800);
+                }
+                // GDI leaves the pixels it wrote with no alpha; inside the solid card they are solid.
+                let px = std::slice::from_raw_parts_mut(self.bits, w * hh);
+                for (p, card) in px.iter_mut().zip(&c.px) {
+                    if *p >> 24 == 0 && *card >> 24 == 255 {
+                        *p |= 0xFF00_0000;
+                    }
+                }
+                c.px.copy_from_slice(px);
+                self.base = c;
             }
         }
 
-        pub fn pump(&mut self) {
+        fn frame(&mut self) {
+            let s = self.s;
+            let mut c = Canvas { w: self.base.w, h: self.base.h, px: self.base.px.clone() };
+            self.orb.draw(&mut c, (MARGIN + ORB_BOX / 2.0 + 2.0) * s, (MARGIN + ORB_BOX / 2.0) * s, super::ORB_CORE * s);
             unsafe {
-                let mut m: Msg = std::mem::zeroed();
-                while PeekMessageW(&mut m, 0, 0, 0, 1) != 0 {
-                    TranslateMessage(&m);
-                    DispatchMessageW(&m);
-                }
+                std::ptr::copy_nonoverlapping(c.px.as_ptr(), self.bits, c.px.len());
+                let pos = [self.x, self.bottom - self.h];
+                let size = [self.w, self.h];
+                let blend: u32 = 0x01 << 24 | 255 << 16; // AC_SRC_OVER, opaque, AC_SRC_ALPHA
+                UpdateLayeredWindow(self.hwnd, 0, &pos, &size, self.dc, &[0, 0], 0, &blend, 2); // ULW_ALPHA
             }
         }
     }
 
-    impl Drop for Overlay {
+    impl Drop for Card {
         fn drop(&mut self) {
             unsafe {
                 DestroyWindow(self.hwnd);
+                DeleteDC(self.dc);
+                DeleteObject(self.bitmap);
+                DeleteObject(self.bold);
+                DeleteObject(self.normal);
             }
         }
     }
@@ -530,6 +796,13 @@ mod imp {
         pending: unsafe extern "C" fn(*mut Display) -> c_int,
         next_event: unsafe extern "C" fn(*mut Display, *mut [i64; 24]) -> c_int,
         flush: unsafe extern "C" fn(*mut Display) -> c_int,
+        default_visual: unsafe extern "C" fn(*mut Display, c_int) -> *mut c_void,
+        default_depth: unsafe extern "C" fn(*mut Display, c_int) -> c_int,
+        create_image: unsafe extern "C" fn(*mut Display, *mut c_void, u32, c_int, c_int, *mut c_char, u32, u32, c_int,
+            c_int) -> *mut c_void,
+        put_image: unsafe extern "C" fn(*mut Display, Window, *mut c_void, *mut c_void, c_int, c_int, c_int, c_int, u32,
+            u32) -> c_int,
+        free: unsafe extern "C" fn(*mut c_void) -> c_int,
         destroy_window: unsafe extern "C" fn(*mut Display, Window) -> c_int,
         close_display: unsafe extern "C" fn(*mut Display) -> c_int,
     }
@@ -569,6 +842,11 @@ mod imp {
                     pending: f!("XPending"),
                     next_event: f!("XNextEvent"),
                     flush: f!("XFlush"),
+                    default_visual: f!("XDefaultVisual"),
+                    default_depth: f!("XDefaultDepth"),
+                    create_image: f!("XCreateImage"),
+                    put_image: f!("XPutImage"),
+                    free: f!("XFree"),
                     destroy_window: f!("XDestroyWindow"),
                     close_display: f!("XCloseDisplay"),
                 })
@@ -587,9 +865,20 @@ mod imp {
         px: c_int,
         bottom: c_int,
         h: u32,
+        /// The orb's pixels and the X image over them (null when the screen is not 24-bit colour).
+        image: *mut c_void,
+        buf: Vec<u32>,
+        orb: Orb,
+        last: Instant,
     }
 
-    const W: u32 = 560;
+    use super::{ORB_BOX, ORB_CORE, Phase};
+    use crate::ui::orb::{Canvas, Orb};
+    use std::time::Instant;
+
+    const W: u32 = 580;
+    const TX: c_int = ORB_BOX as c_int;
+    const N: usize = ORB_BOX as usize;
     const H: u32 = 80; // with one line of words
     const LINE: u32 = 24;
     const BG: c_ulong = 0x18181D;
@@ -625,7 +914,16 @@ mod imp {
                 let fonts = (x.create_font_set)(dpy, c"-*-*-medium-r-normal--18-*-*-*-*-*-*-*,*".as_ptr(),
                     &mut missing, &mut n, &mut def);
                 (x.flush)(dpy);
-                Some(Overlay { x, dpy, win, gc, fonts, status: String::new(), text: String::new(), px, bottom, h: H })
+                let mut buf = vec![0u32; N * N];
+                let image = if (x.default_depth)(dpy, scr) == 24 {
+                    (x.create_image)(dpy, (x.default_visual)(dpy, scr), 24, 2, 0, buf.as_mut_ptr().cast(), N as u32,
+                        N as u32, 32, (N * 4) as c_int) // ZPixmap
+                } else {
+                    std::ptr::null_mut()
+                };
+                let orb = Orb::new(crate::theme::accent(), &crate::theme::orb_style());
+                Some(Overlay { x, dpy, win, gc, fonts, status: String::new(), text: String::new(), px, bottom, h: H,
+                    image, buf, orb, last: Instant::now() })
             }
         }
 
@@ -634,9 +932,9 @@ mod imp {
             unsafe {
                 (self.x.set_foreground)(self.dpy, self.gc, color);
                 if self.fonts.is_null() {
-                    (self.x.draw_string)(self.dpy, self.win, self.gc, 18, y, c.as_ptr(), s.len() as c_int);
+                    (self.x.draw_string)(self.dpy, self.win, self.gc, TX, y, c.as_ptr(), s.len() as c_int);
                 } else {
-                    (self.x.utf8_draw_string)(self.dpy, self.win, self.fonts, self.gc, 18, y, c.as_ptr(), s.len() as c_int);
+                    (self.x.utf8_draw_string)(self.dpy, self.win, self.fonts, self.gc, TX, y, c.as_ptr(), s.len() as c_int);
                 }
             }
         }
@@ -650,14 +948,37 @@ mod imp {
                 unsafe { (self.x.move_resize_window)(self.dpy, self.win, self.px, self.bottom - h as c_int, W, h) };
             }
             unsafe { (self.x.clear_window)(self.dpy, self.win) };
-            self.line(&super::heading(&self.status), 28, accent());
+            self.line(&self.status, 28, accent());
             for (i, l) in lines.iter().enumerate() {
                 self.line(l, 56 + 24 * i as c_int, WHITE);
             }
-            unsafe { (self.x.flush)(self.dpy) };
+            self.draw_orb();
         }
 
-        pub fn set(&mut self, status: &str, text: &str) {
+        /// The orb, drawn on the card's colour, in the square at the card's left.
+        fn draw_orb(&mut self) {
+            let now = Instant::now();
+            self.orb.step((now - self.last).as_secs_f32());
+            self.last = now;
+            if self.image.is_null() {
+                return;
+            }
+            let mut c = Canvas::new(N, N);
+            let (r, g, b) = crate::theme::BG;
+            c.fill(0xFF00_0000 | (r as u32) << 16 | (g as u32) << 8 | b as u32);
+            self.orb.draw(&mut c, N as f32 / 2.0 + 2.0, N as f32 / 2.0, ORB_CORE);
+            self.buf.copy_from_slice(&c.px);
+            unsafe {
+                (self.x.put_image)(self.dpy, self.win, self.gc, self.image, 0, 0, 0, 0, N as u32, N as u32);
+                (self.x.flush)(self.dpy);
+            }
+        }
+
+        pub fn set(&mut self, phase: Phase, status: &str, text: &str, level: f32) {
+            self.orb.set_phase(phase);
+            if level > 0.0 {
+                self.orb.level(level);
+            }
             if self.status != status || self.text != text {
                 self.status = status.to_string();
                 self.text = text.to_string();
@@ -676,6 +997,8 @@ mod imp {
             }
             if redraw {
                 self.draw();
+            } else {
+                self.draw_orb();
             }
         }
     }
@@ -683,6 +1006,9 @@ mod imp {
     impl Drop for Overlay {
         fn drop(&mut self) {
             unsafe {
+                if !self.image.is_null() {
+                    (self.x.free)(self.image); // the struct only: the pixels are ours
+                }
                 (self.x.destroy_window)(self.dpy, self.win);
                 (self.x.close_display)(self.dpy);
             }
@@ -697,7 +1023,7 @@ mod imp {
         pub fn open() -> Option<Overlay> {
             None
         }
-        pub fn set(&mut self, _status: &str, _text: &str) {}
+        pub fn set(&mut self, _phase: super::Phase, _status: &str, _text: &str, _level: f32) {}
         pub fn pump(&mut self) {}
     }
 }
