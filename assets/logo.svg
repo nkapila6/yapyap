@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="yapyap">
+  <title>yapyap</title>
+  <!-- back bubble: the first yap -->
+  <path d="M44 14h52a18 18 0 0 1 18 18v26a18 18 0 0 1-18 18h-4l2 14-16-14H44a18 18 0 0 1-18-18V32a18 18 0 0 1 18-18z" fill="#F5C4B3"/>
+  <!-- front bubble: the second yap -->
+  <path d="M30 40h52a18 18 0 0 1 18 18v28a18 18 0 0 1-18 18H46l-20 16 4-16a18 18 0 0 1-18-18V58a18 18 0 0 1 18-18z" fill="#D85A30"/>
+  <!-- sound bars -->
+  <g fill="#FFFFFF">
+    <rect x="30" y="66" width="7" height="12" rx="3.5"/>
+    <rect x="42" y="58" width="7" height="28" rx="3.5"/>
+    <rect x="54" y="52" width="7" height="40" rx="3.5"/>
+    <rect x="66" y="60" width="7" height="24" rx="3.5"/>
+    <rect x="78" y="66" width="7" height="12" rx="3.5"/>
+  </g>
+</svg>

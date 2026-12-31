@@ -1,0 +1,111 @@
+<p align="center"><img src="assets/logo.svg" width="112" alt="yapyap logo: two speech bubbles with sound bars"></p>
+
+# yapyap
+
+**You yap, it types.** Press a key, talk, and the words land where you were typing: your editor, your chat, or your
+coding agent's prompt. Speech recognition runs on your machine with Telegram's open
+[TinyASR](https://github.com/dkaraush/tinyasr) models (75 languages, about 32 MB each). Nothing leaves your computer.
+
+yapyap is one small binary for macOS, Linux and Windows, with a [tuios](https://tuios.dev) plugin in the same repo.
+
+> yapyap is an independent project. It is not made or endorsed by Telegram. See [NOTICE](NOTICE).
+
+## Three ways to use it
+
+| Command | What you see | Where the words go |
+|---|---|---|
+| `yapyap popup` | A small terminal popup: a pulsing dot, a level meter and the words as you say them. Enter finishes, Esc cancels. | In tuios: typed into the pane you came from. Elsewhere: the clipboard (`--paste` also pastes, `--print` prints). |
+| `yapyap toggle` | Nothing, or the tuios dock cell with the live words. Run it again to stop. | Pasted where you were, or typed into the tuios pane. |
+| `yapyap transcribe FILE.wav` | | stdout |
+
+The first run downloads the language pack you chose (about 32 MB for English) from Hugging Face, checks its
+SHA-256, and keeps it. After that yapyap works offline.
+
+## Install
+
+Prebuilt binaries for each OS are on the [releases page](https://github.com/nkapila6/yapyap/releases). Or build it:
+
+```sh
+cargo install --git https://github.com/nkapila6/yapyap
+```
+
+On Linux the microphone needs the ALSA headers to build (`libasound2-dev` on Debian and Ubuntu,
+`alsa-lib-devel` on Fedora).
+
+## A hotkey from your window manager
+
+A window-manager key opens a small floating terminal that runs the popup. When you press Enter the window closes,
+focus goes back where you were, and `yapyap paste` pastes. AeroSpace on macOS, with Ghostty:
+
+```toml
+# ~/.aerospace.toml
+[mode.main.binding]
+alt-v = 'exec-and-forget sh -c "open -nWa Ghostty --args --title=yapyap -e yapyap popup && yapyap paste"'
+
+[[on-window-detected]]
+if.window-title-regex-substring = 'yapyap'
+run = 'layout floating'
+```
+
+Any terminal works (kitty, WezTerm, Alacritty). For no window at all, bind the key to `yapyap toggle` instead.
+
+On macOS, allow the microphone for your terminal the first time, and Accessibility for the paste
+(System Settings > Privacy & Security).
+
+## tuios
+
+```sh
+tuios plugins install nkapila6/yapyap
+```
+
+This builds yapyap and adds:
+
+- **Dictate (start / stop)**: run it from the palette or a key; the dock shows a red dot and the last words while you
+  talk; run it again and the words are typed into the focused pane, without pressing Enter, so you can read them first.
+- **Dictate in a popup**: the popup, as a tuios popup.
+- A microphone cell in the dock; click it to start or stop.
+
+Bind keys in tuios's `config.toml`:
+
+```toml
+[[keybindings.command]]
+key = "prefix+alt+v"
+type = "plugin_action"
+command = "nkapila6.yapyap.toggle"
+description = "Dictate"
+
+# or the popup, with any yapyap on PATH
+[[keybindings.command]]
+key = "alt+v"
+type = "popup"
+command = "yapyap popup"
+width = 72
+height = 10
+```
+
+tuios runs native plugins on Linux and macOS today.
+
+## Settings
+
+`yapyap config` prints where the file lives. Every key is optional:
+
+```toml
+model = "en-es-it-pt"        # language pack; `yapyap models` lists them
+language = "en"              # one language the pack has
+hotwords = ["tuios", "Claude"]  # names it should prefer
+device = ""                  # part of a microphone's name; `yapyap devices` lists them
+max_seconds = 300
+submit = false               # tuios: true sends the words to the agent at once
+target = "start"             # tuios: "stop" types into the pane focused when you stop
+```
+
+## Dependencies
+
+Two crates: `tinyasr` (the recogniser, which has none of its own) and `cpal` (the microphone). Downloads use the
+system's `curl`; gzip, SHA-256, WAV and the config are read by a few hundred lines of code in [src/util.rs](src/util.rs)
+and [src/config.rs](src/config.rs). `cargo build --no-default-features` leaves out the microphone (and `cpal`)
+for a build that only transcribes files.
+
+## License
+
+Apache-2.0. TinyASR's library and models are Apache-2.0 too; see [NOTICE](NOTICE) for their attribution.
