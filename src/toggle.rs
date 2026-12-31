@@ -111,8 +111,8 @@ fn record(cfg: &Config) -> Result<(), String> {
     };
     use std::io::IsTerminal;
     let to_term = !tuios::inside() && std::io::stderr().is_terminal();
-    // A hotkey outside tuios: a floating window with the live words, where the system has one.
-    let mut overlay = if tuios::inside() || to_term { None } else { crate::overlay::Overlay::open() };
+    // A floating card with the live words (also in tuios, beside the dock cell), where the system has one.
+    let mut overlay = if to_term { None } else { crate::overlay::Overlay::open() };
     let mut sounded = false;
     let mut shown = Instant::now() - Duration::from_secs(1);
     let mut show = |s: Show| {
