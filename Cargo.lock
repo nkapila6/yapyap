@@ -821,7 +821,7 @@ dependencies = [
 
 [[package]]
 name = "yapyap"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "cpal",
  "tinyasr",
@@ -830,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "yapyap-android"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "tinyasr",
  "yapyap-core",
@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "yapyap-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "tinyasr",
 ]
