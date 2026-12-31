@@ -9,6 +9,7 @@ mod models;
 mod output;
 mod overlay;
 mod recorder;
+mod setup;
 mod toggle;
 mod tui;
 mod tuios;
@@ -40,6 +41,7 @@ USAGE
   yapyap languages hi en             Speak these (any number), and download what they need.
   yapyap fetch [CODE...]             Download the models for your languages (or these) now.
   yapyap update                      Install the latest release over this one.
+  yapyap setup                       Ask for the microphone and typing permissions (once, after installing).
   yapyap devices                     List microphones.
   yapyap config                      Show the config file and the settings in use.
 
@@ -168,6 +170,7 @@ fn main() {
                 Ok(())
             }
             "update" => update(),
+            "setup" => setup::run(&cfg()?, flag("--in-app")),
             "overlay-test" => {
                 let mut o = overlay::Overlay::open().ok_or("no floating window on this system")?;
                 let words = "Hey, this is the yapyap overlay. It floats above your windows and never takes the keyboard, so the words go into the field you were typing in. As you keep talking the card grows taller, line by line, up to six lines, and after that the oldest words scroll away at the top so the newest ones always stay in view.";
