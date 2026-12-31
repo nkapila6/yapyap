@@ -7,14 +7,15 @@ coding agent's prompt. Speech recognition runs on your machine with Telegram's o
 [TinyASR](https://github.com/dkaraush/tinyasr) models (75 languages, 30-40 MB a pack). Nothing leaves your computer.
 
 yapyap is one small binary for macOS, Linux and Windows, with plugins for [tuios](https://tuios.dev) and herdr, and an
-early [Android keyboard](android/), all in this repo.
+[Android app](android/) with its own keyboard and a floating bubble, all in this repo.
 
 > yapyap is an independent project. It is not made or endorsed by Telegram. See [NOTICE](NOTICE).
 
-## Three ways to use it
+## Four ways to use it
 
 | Command | What you see | Where the words go |
 |---|---|---|
+| `yapyap listen` | Nothing until you press its key (Ctrl+Alt+Y; Cmd+Shift+Space on macOS) in any app. Then a small card with a braille waveform and the live words floats near the bottom of the screen. Press again to stop, or add `--hold` and hold the key while you talk. | Typed straight into the field you were in. |
 | `yapyap popup` | A small terminal popup: a pulsing dot, a level meter and the words as you say them. Enter finishes, Esc cancels. | In tuios: typed into the pane you came from. Elsewhere: printed, and kept for `yapyap type`, which types them into the app you were in (`--copy` copies them, `--paste` pastes). |
 | `yapyap toggle` | Nothing, or the tuios dock cell with the live words. Run it again to stop. | Typed straight into the field you were in (no clipboard), or into the tuios pane. |
 | `yapyap transcribe FILE.wav` | | stdout |
@@ -69,6 +70,40 @@ yapyap popup --lang en    # this language only, this once
 With one language, recognition starts at once. With several, yapyap listens to the first second or two, works out
 which of your languages it is (with TinyASR's language detector, 4 MB), and transcribes the rest in that one. Mixing
 languages inside one sentence (Hinglish) goes to the language it hears most; TinyASR does not switch mid-sentence.
+
+## Say it
+
+While you talk, these do what they say instead of being typed (English, on the desktop and on Android):
+
+| Say | Get |
+|---|---|
+| "new line", "new paragraph" | a line break, a blank line |
+| "full stop" or "period", "comma", "question mark", "exclamation mark", "colon", "semicolon" | the mark, in place of any the recogniser guessed |
+| "scratch that" | the last sentence taken back; said on its own, the dictation before |
+
+Names and words yapyap gets wrong can be fixed once: `yapyap words add "yap yap=yapyap"` types *yapyap* whenever you say
+"yap yap", and the spelling you want also nudges the recogniser toward hearing it. On Android it is Settings > Your words.
+
+## Stats, colours and sounds
+
+`yapyap stats` shows what you have dictated: words, minutes saved over typing, your streak, the last two weeks, your
+languages and the hours you talk most. Only counts are kept, never the words, in `stats.txt` in the state folder;
+`stats = false` stops the counting.
+
+`yapyap color` lists the six accents the Android app has (coral, violet, teal, blue, amber, graphite) and `yapyap color
+teal` picks one for the popup, the floating card and the stats. A soft chime, made by yapyap itself, plays when
+listening starts and stops; `yapyap sounds off` turns it off.
+
+## Its own hotkey
+
+`yapyap listen` stays in the background and waits for one key from any app: press it, talk, press it again, and the
+words are typed where you were. `yapyap listen --hold` is push-to-talk: hold the key while you talk and let go to finish.
+Pick another key with `yapyap hotkey ctrl+shift+d` (modifiers and a letter, a number, space or F1-F12). Start it with your
+login items, a startup shortcut on Windows, or your desktop's autostart.
+
+It uses each system's own call (RegisterHotKey on Windows, Carbon hot keys on macOS, which need no extra permission,
+and XGrabKey on X11). Wayland has no global keys for apps, so there, and if you would rather use your window manager's
+keys, bind one to `yapyap toggle` as below.
 
 ## A hotkey from your window manager
 
@@ -176,17 +211,25 @@ what went wrong if nothing happens.
 
 ## Android
 
-An early app with two ways to dictate in any app: a keyboard with one big mic key, or a floating bubble over the
-keyboard you already use. Your words appear as you talk, in any of the languages you pick, and switching between them
-is one tap. The same TinyASR models run on the phone. Download `yapyap-android.apk` from the
-[latest release](https://github.com/nkapila6/yapyap/releases/latest), open yapyap, and follow its setup steps.
-More in [android/README.md](android/README.md).
+Two ways to dictate in any app: the yapyap keyboard, with a big voice orb (and, if you like, letters you can tap or
+swipe, numbers and emoji), or a floating bubble over the keyboard you already use. Tap the orb and talk, or hold it and
+let go to finish. Your words appear as you talk, in any of the languages you pick, and the voice commands and your own
+words work as on the desktop. The app keeps your history (search it, tap to copy) and stats like the desktop's, and
+lets you pick the orb's animation, colour, icon and a dark or light look. The same TinyASR models run on the phone.
+
+Download `yapyap-android.apk` from the [latest release](https://github.com/nkapila6/yapyap/releases/latest), open
+yapyap, and follow its setup. More in [android/README.md](android/README.md).
 
 <p>
-  <img src="assets/android/setup.png" alt="yapyap setup: three languages, microphone, language packs, keyboard and bubble, all done" width="200">
-  <img src="assets/android/keyboard.png" alt="The yapyap keyboard under a message field, with English, Hindi and Spanish to pick from" width="200">
-  <img src="assets/android/bubble.png" alt="The floating bubble over Gboard, listening, with the words in a card above it" width="200">
-  <img src="assets/android/bubble-languages.png" alt="Holding the bubble to pick the language" width="200">
+  <img src="assets/android/setup.png" alt="The first screen of yapyap's setup: the voice orb and 'you yap, it types'" width="160">
+  <img src="assets/android/home.png" alt="Home: words, dictations and minutes saved, a field to try it, and tips" width="160">
+  <img src="assets/android/stats.png" alt="Stats, with sample numbers: a 12-day streak, words spoken, and the last 14 days as bars" width="160">
+  <img src="assets/android/settings.png" alt="Settings: languages, your words, voice commands, keyboard and bubble" width="160">
+</p>
+<p>
+  <img src="assets/android/keyboard.png" alt="The yapyap keyboard with just the orb under a message field" width="160">
+  <img src="assets/android/swipe.png" alt="Swiping 'Hello world this' on the yapyap keyboard, with the next guesses above the keys" width="160">
+  <img src="assets/android/bubble.png" alt="The floating bubble over Gboard" width="160">
 </p>
 
 ## Settings
@@ -200,13 +243,20 @@ device = ""                  # part of a microphone's name; `yapyap devices` lis
 max_seconds = 300
 submit = false               # tuios: true sends the words to the agent at once
 target = "start"             # tuios: "stop" types into the pane focused when you stop
+color = "coral"              # coral, violet, teal, blue, amber or graphite
+sounds = true                # the chimes when listening starts and stops
+hotkey = "ctrl+alt+y"        # for `yapyap listen`; "cmd+shift+space" is the macOS default
+stats = true                 # count words for `yapyap stats`
+words = ["yap yap=yapyap"]   # your own spellings, "heard=typed"
 ```
+
+`yapyap color`, `yapyap hotkey`, `yapyap sounds` and `yapyap words` change these for you.
 
 ## What is where
 
 | Folder | What |
 |---|---|
-| [core/](core/) | The speech core both apps share: the model table, the languages, the transcript |
+| [core/](core/) | What both apps share: the model table, the languages, the transcript, and the voice commands |
 | [desktop/](desktop/) | The `yapyap` app for macOS, Windows and Linux: commands, the terminal popup and the floating card ([ui/](desktop/src/ui/)), tuios and herdr support ([integrations/](desktop/src/integrations/)) |
 | [android/](android/) | The Android keyboard: the app ([app/](android/app/)) and its Rust layer ([jni/](android/jni/)) |
 | [plugins/](plugins/) | The tuios and herdr plugins (`tuios-plugin.toml` stays at the top, where tuios looks for it) |
@@ -216,7 +266,9 @@ target = "start"             # tuios: "stop" types into the pane focused when yo
 
 Two crates: `tinyasr` (the recogniser, which has none of its own) and `cpal` (the microphone). Downloads use the
 system's `curl`; gzip, SHA-256, WAV and the config are read by a few hundred lines of code in [desktop/src/util.rs](desktop/src/util.rs)
-and [desktop/src/config.rs](desktop/src/config.rs). `cargo build --no-default-features` leaves out the microphone (and `cpal`)
+and [desktop/src/config.rs](desktop/src/config.rs). The global hotkey, the floating card, typing and the chimes call
+each system's own API directly ([hotkey.rs](desktop/src/hotkey.rs), [ui/overlay.rs](desktop/src/ui/overlay.rs),
+[keys.rs](desktop/src/keys.rs), [output.rs](desktop/src/output.rs)). `cargo build --no-default-features` leaves out the microphone (and `cpal`)
 for a build that only transcribes files.
 
 To build it yourself: `cargo build --release` at the top (it builds `desktop/`) (on Linux the microphone needs `libasound2-dev` or `alsa-lib-devel`).
