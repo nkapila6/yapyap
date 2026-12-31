@@ -58,6 +58,34 @@ mv -f "$dir/$name.new" "$dir/$name"
 bin=$dir/$name
 say "installed $("$bin" version) to $bin"
 
+# macOS: a small yapyap.app, so a hotkey's yapyap asks for the microphone and Accessibility as itself, not as the
+# window manager that started it. `yapyap toggle` hands over to it when no terminal runs it.
+if [ "$os" = apple-darwin ] && [ -z "${YAPYAP_NO_APP:-}" ]; then
+  app=$HOME/Applications/yapyap.app
+  version=$("$bin" version | cut -d' ' -f2)
+  mkdir -p "$app/Contents/MacOS"
+  cp "$bin" "$app/Contents/MacOS/yapyap"
+  cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>yapyap</string>
+  <key>CFBundleIdentifier</key><string>io.github.nkapila6.yapyap</string>
+  <key>CFBundleExecutable</key><string>yapyap</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>yapyap listens only while you dictate. The audio never leaves your Mac.</string>
+</dict>
+</plist>
+PLIST
+  codesign --force --sign - "$app" >/dev/null 2>&1 || true
+  say "made $app (the first hotkey use asks for the microphone, then Accessibility to type)"
+fi
+
 # Languages: from YAPYAP_LANGUAGES, or asked on the terminal (this script's stdin is the pipe from curl).
 langs=${YAPYAP_LANGUAGES:-}
 if [ "$langs" != keep ]; then
