@@ -1,7 +1,7 @@
 api = 1
 id = "nkapila6.yapyap"
 name = "yapyap"
-version = "0.1.0"
+version = "0.0.1"
 description = "Talk to your agents: push-to-talk dictation into the focused pane, on-device (Telegram TinyASR)"
 min_tuios = "0.11.0"
 platforms = ["linux", "macos"]

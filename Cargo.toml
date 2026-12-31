@@ -1,6 +1,6 @@
 [package]
 name = "yapyap"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 license = "Apache-2.0"
 description = "You yap, it types: press a key, talk, and the words land where you were typing. On-device speech recognition (Telegram TinyASR), 75 languages, no cloud."
