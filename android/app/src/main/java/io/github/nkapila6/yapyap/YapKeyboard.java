@@ -27,7 +27,8 @@ import android.widget.TextView;
 
 /**
  * The yapyap keyboard: a big mic key. Tap it and talk; the words appear in the field as you speak (underlined, still
- * changing) and are written in for good when you tap again. Below it: switch keyboard, space, delete, enter.
+ * changing) and are written in for good when you tap again. Above it, the picked languages to switch between; below it:
+ * switch keyboard, space, delete, enter.
  */
 public class YapKeyboard extends InputMethodService implements Dictation.Listener {
     static final int CORAL = 0xFFE24B4A, BG = 0xFF1E1E20, KEY = 0xFF2C2C30, DIM = 0xFF9A9AA0;
@@ -35,6 +36,7 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
     private final Dictation dictation = new Dictation();
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView status;
+    private LangChips chips;
     private ImageView mic;
     private GradientDrawable micBg;
     private long started;
@@ -73,6 +75,12 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         status.setSingleLine(true);
         status.setEllipsize(TextUtils.TruncateAt.END);
         root.addView(status, new LinearLayout.LayoutParams(-1, -2));
+
+        // With more than one language picked, a row to switch between them.
+        chips = new LangChips(this, code -> idle());
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, -2);
+        cp.topMargin = dp(8);
+        root.addView(chips, cp);
 
         mic = new ImageView(this);
         micBg = new GradientDrawable();
@@ -172,6 +180,10 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
 
     private void idle() {
         started = 0;
+        if (chips != null) {
+            chips.setVisibility(chips.refresh() > 1 ? View.VISIBLE : View.GONE);
+            chips.lock(false);
+        }
         if (mic != null) {
             mic.setImageResource(R.drawable.ic_mic);
             micBg.setColor(CORAL);
@@ -209,6 +221,7 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         secret = ei != null && isPassword(ei.inputType);
         app = ei == null ? "" : appName(ei.packageName);
         composing = false;
+        chips.lock(true);
         dictation.start(this, this);
     }
 

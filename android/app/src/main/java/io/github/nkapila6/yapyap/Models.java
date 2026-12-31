@@ -2,6 +2,7 @@ package io.github.nkapila6.yapyap;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.TextUtils;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FilterInputStream;
@@ -12,10 +13,12 @@ import java.net.URL;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.zip.GZIPInputStream;
 
-/** The chosen language, and the model files for it: where they live and fetching them (once). */
+/** The chosen languages, and the model files for them: where they live and fetching them (once). */
 final class Models {
     static final String VAD = "silero_vad.onnx";
     private static final String BASE = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/";
@@ -30,12 +33,77 @@ final class Models {
         return c.getSharedPreferences("yapyap", Context.MODE_PRIVATE);
     }
 
-    /** The language to dictate in: the one picked in setup, else the phone's language when TinyASR has it, else English. */
+    /** The languages picked in setup, in the order shown; at first the phone's language when TinyASR has it, else English. */
+    static List<String> langs(Context c) {
+        List<String> out = new ArrayList<>();
+        String saved = prefs(c).getString("langs", null);
+        if (saved == null) saved = prefs(c).getString("lang", null); // before several languages
+        if (saved != null) {
+            for (String code : saved.split(",")) if (row(code) != null && !out.contains(code)) out.add(code);
+        }
+        if (out.isEmpty()) {
+            String phone = Locale.getDefault().getLanguage();
+            out.add(row(phone) != null ? phone : "en");
+        }
+        return out;
+    }
+
+    static void setLangs(Context c, List<String> codes) {
+        prefs(c).edit().putString("langs", TextUtils.join(",", codes)).apply();
+    }
+
+    /** The language to dictate in now: the last one switched to, if it is still picked, else the first picked. */
     static String lang(Context c) {
-        String saved = prefs(c).getString("lang", null);
-        if (saved != null && row(saved) != null) return saved;
-        String phone = Locale.getDefault().getLanguage();
-        return row(phone) != null ? phone : "en";
+        List<String> all = langs(c);
+        String now = prefs(c).getString("lang", null);
+        return now != null && all.contains(now) ? now : all.get(0);
+    }
+
+    static void setLang(Context c, String code) {
+        prefs(c).edit().putString("lang", code).apply();
+    }
+
+    /** The picked languages whose files are on the phone. */
+    static List<String> readyLangs(Context c) {
+        List<String> out = new ArrayList<>();
+        for (String code : langs(c)) if (ready(c, code)) out.add(code);
+        return out;
+    }
+
+    /** The files every picked language needs; languages in one pack share its file. */
+    private static List<String> needed(Context c) {
+        List<String> out = new ArrayList<>();
+        out.add(VAD);
+        for (String code : langs(c)) {
+            String f = pack(code) + ".tzf";
+            if (!out.contains(f)) out.add(f);
+        }
+        return out;
+    }
+
+    static boolean allReady(Context c) {
+        for (String f : needed(c)) if (!file(c, f).isFile()) return false;
+        return true;
+    }
+
+    /** Download size of every picked language's missing files, in bytes. */
+    static long missingAll(Context c) {
+        long n = 0;
+        for (String f : needed(c)) if (!file(c, f).isFile()) n += (Long) info(f)[1];
+        return n;
+    }
+
+    /** Fetches what every picked language needs. Runs on a background thread. */
+    static void fetchAll(Context c, Progress p) throws IOException {
+        long total = missingAll(c), before = 0;
+        for (String n : needed(c)) {
+            if (file(c, n).isFile()) continue;
+            long size = (Long) info(n)[1];
+            final long done = before;
+            fetchOne(c, n, got -> p.at((int) Math.min(99, (done + got) * 100 / Math.max(1, total))));
+            before += size;
+        }
+        p.at(100);
     }
 
     static String[] row(String code) {
@@ -65,30 +133,9 @@ final class Models {
         return file(c, VAD).isFile() && file(c, pack(code) + ".tzf").isFile();
     }
 
-    /** Download size of the language's files that are still missing, in bytes. */
-    static long missing(Context c, String code) {
-        long n = 0;
-        for (String f : new String[] {VAD, pack(code) + ".tzf"}) if (!file(c, f).isFile()) n += (Long) info(f)[1];
-        return n;
-    }
-
     private static Object[] info(String name) {
         for (Object[] f : Packs.FILES) if (f[0].equals(name)) return f;
         throw new IllegalArgumentException("no model file " + name);
-    }
-
-    /** Fetches what the language needs. Runs on a background thread. */
-    static void fetch(Context c, String code, Progress p) throws IOException {
-        String[] names = {VAD, pack(code) + ".tzf"};
-        long total = missing(c, code), before = 0;
-        for (String n : names) {
-            if (file(c, n).isFile()) continue;
-            long size = (Long) info(n)[1];
-            final long done = before;
-            fetchOne(c, n, got -> p.at((int) Math.min(99, (done + got) * 100 / Math.max(1, total))));
-            before += size;
-        }
-        p.at(100);
     }
 
     private interface Bytes {

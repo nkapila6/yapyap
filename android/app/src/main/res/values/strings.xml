@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">yapyap</string>
+    <string name="bubble_name">yapyap floating bubble</string>
+    <string name="bubble_description">A mic bubble over any keyboard. Tap it and talk; your words are typed into the text field you are in. yapyap only looks for that field, so it can show the bubble and type into it. The voice is turned into words on this phone and nothing is sent anywhere.</string>
 </resources>

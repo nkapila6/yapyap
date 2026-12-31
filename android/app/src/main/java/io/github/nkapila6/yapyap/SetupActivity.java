@@ -13,13 +13,10 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.AdapterView;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -27,13 +24,14 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.text.format.DateUtils;
+import java.util.ArrayList;
 import java.util.List;
 
-/** Setup, once: the language, the microphone, the language pack, then turning the keyboard on. */
+/** Setup, once: the languages, the microphone, the language packs, the keyboard, and the optional floating bubble. */
 public class SetupActivity extends Activity {
     private static final int MIC = 1;
 
-    private Button micButton, downloadButton, enableButton, switchButton;
+    private Button langButton, micButton, downloadButton, enableButton, switchButton, bubbleButton;
     private LinearLayout historyList;
     private TextView historyEmpty;
     private Button clearButton;
@@ -64,35 +62,16 @@ public class SetupActivity extends Activity {
         col.addView(head);
         col.addView(text("you yap, it types. Your voice is turned into words on this phone; nothing is sent anywhere.", 16, 0xFF444448));
 
-        col.addView(step("1  Language"));
-        Spinner langs = new Spinner(this);
-        String[] names = new String[Packs.LANGS.length];
-        int pick = 0;
-        String lang = Models.lang(this);
-        for (int i = 0; i < names.length; i++) {
-            names[i] = Packs.LANGS[i][1];
-            if (Packs.LANGS[i][0].equals(lang)) pick = i;
-        }
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names);
-        langs.setAdapter(adapter);
-        langs.setSelection(pick);
-        langs.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                Models.prefs(SetupActivity.this).edit().putString("lang", Packs.LANGS[pos][0]).apply();
-                refresh();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {}
-        });
-        col.addView(langs);
+        col.addView(step("1  Languages"));
+        langButton = button(v -> pickLangs());
+        col.addView(langButton);
+        col.addView(note("Pick every language you speak. Switch between them on the keyboard, or by holding the bubble."));
 
         col.addView(step("2  Microphone"));
         micButton = button(v -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, MIC));
         col.addView(micButton);
 
-        col.addView(step("3  Language pack"));
+        col.addView(step("3  Language packs"));
         downloadButton = button(v -> download());
         col.addView(downloadButton);
         downloadNote = text("", 14, 0xFF6B6B70);
@@ -103,6 +82,14 @@ public class SetupActivity extends Activity {
         col.addView(enableButton);
         switchButton = button(v -> imm().showInputMethodPicker());
         col.addView(switchButton);
+
+        col.addView(step("5  Floating bubble (optional)"));
+        bubbleButton = button(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        col.addView(bubbleButton);
+        col.addView(note("A mic bubble over any keyboard, like Gboard. Tap it and talk, tap again to type the words into the "
+                + "field; hold it to switch language; drag it anywhere. In Accessibility, open yapyap and turn it on. "
+                + "Android will warn that it can see the screen: yapyap only looks for the text field you are in so it "
+                + "can show the bubble and type into it, and nothing leaves the phone."));
 
         col.addView(step("Try it"));
         EditText tryIt = new EditText(this);
@@ -181,26 +168,41 @@ public class SetupActivity extends Activity {
 
     private void refresh() {
         if (micButton == null) return;
-        String lang = Models.lang(this);
+        List<String> langs = Models.langs(this);
+        StringBuilder names = new StringBuilder();
+        for (String code : langs) names.append(names.length() == 0 ? "" : ", ").append(Models.name(code));
+        langButton.setText(names + "   ▾");
+        GradientDrawable outline = new GradientDrawable();
+        outline.setCornerRadius(dp(10));
+        outline.setStroke(dp(2), 0xFFD9D9DE);
+        langButton.setBackground(outline);
+        langButton.setTextColor(0xFF1D1D1F);
+
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         done(micButton, mic, "✓  Microphone allowed", "Allow the microphone");
 
-        boolean ready = Models.ready(this, lang);
+        boolean ready = Models.allReady(this);
         if (!downloading) {
-            long mb = Math.max(1, Models.missing(this, lang) / 1_000_000);
-            done(downloadButton, ready, "✓  " + Models.name(lang) + " is ready", "Download " + Models.name(lang) + " (" + mb + " MB, once)");
-            downloadNote.setText(ready ? "" : "Pack " + Models.pack(lang) + ". Wi-Fi is a good idea.");
+            long mb = Math.max(1, Models.missingAll(this) / 1_000_000);
+            StringBuilder need = new StringBuilder();
+            for (String code : langs) {
+                if (!Models.ready(this, code)) need.append(need.length() == 0 ? "" : ", ").append(Models.name(code));
+            }
+            String all = langs.size() == 1 ? Models.name(langs.get(0)) + " is" : "All " + langs.size() + " languages are";
+            done(downloadButton, ready, "✓  " + all + " ready", "Download " + need + " (" + mb + " MB, once)");
+            downloadNote.setText(ready ? "" : "Languages that share a pack download it once. Wi-Fi is a good idea.");
         }
 
         boolean on = enabled();
         done(enableButton, on, "✓  yapyap keyboard is on", "Turn on the yapyap keyboard");
         switchButton.setText("Switch to yapyap now");
-        GradientDrawable outline = new GradientDrawable();
-        outline.setCornerRadius(dp(10));
-        outline.setStroke(dp(2), YapKeyboard.CORAL);
-        switchButton.setBackground(outline);
+        GradientDrawable coral = new GradientDrawable();
+        coral.setCornerRadius(dp(10));
+        coral.setStroke(dp(2), YapKeyboard.CORAL);
+        switchButton.setBackground(coral);
         switchButton.setTextColor(YapKeyboard.CORAL);
         switchButton.setVisibility(on ? View.VISIBLE : View.GONE);
+        done(bubbleButton, YapBubble.on(this), "✓  Floating bubble is on", "Turn on the floating bubble");
         refreshHistory();
     }
 
@@ -257,16 +259,43 @@ public class SetupActivity extends Activity {
         return card;
     }
 
+    /** The languages to dictate in: any number, at least one. The picked ones are listed first. */
+    private void pickLangs() {
+        List<String> picked = Models.langs(this);
+        List<String> codes = new ArrayList<>(picked);
+        for (String[] r : Packs.LANGS) if (!codes.contains(r[0])) codes.add(r[0]);
+        String[] names = new String[codes.size()];
+        boolean[] on = new boolean[names.length];
+        for (int i = 0; i < names.length; i++) {
+            names[i] = Models.name(codes.get(i));
+            on[i] = i < picked.size();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Languages you speak")
+                .setMultiChoiceItems(names, on, (d, i, checked) -> on[i] = checked)
+                .setPositiveButton("Done", (d, w) -> {
+                    List<String> chosen = new ArrayList<>();
+                    for (int i = 0; i < names.length; i++) if (on[i]) chosen.add(codes.get(i));
+                    if (chosen.isEmpty()) {
+                        Toast.makeText(this, "Pick at least one language", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    Models.setLangs(this, chosen);
+                    refresh();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void download() {
         if (downloading) return;
         downloading = true;
-        String lang = Models.lang(this);
         downloadButton.setEnabled(false);
-        downloadButton.setText("Downloading " + Models.name(lang) + "…  0%");
+        downloadButton.setText("Downloading…  0%");
         new Thread(() -> {
             String error = null;
             try {
-                Models.fetch(this, lang, p -> runOnUiThread(() -> downloadButton.setText("Downloading " + Models.name(lang) + "…  " + p + "%")));
+                Models.fetchAll(this, p -> runOnUiThread(() -> downloadButton.setText("Downloading…  " + p + "%")));
             } catch (Exception e) {
                 error = e.getMessage();
             }
@@ -296,6 +325,12 @@ public class SetupActivity extends Activity {
         t.setTextSize(size);
         t.setTextColor(color);
         t.setLineSpacing(0, 1.15f);
+        return t;
+    }
+
+    private TextView note(String s) {
+        TextView t = text(s, 13, 0xFF6B6B70);
+        t.setPadding(0, dp(6), 0, 0);
         return t;
     }
 
