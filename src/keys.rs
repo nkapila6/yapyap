@@ -75,9 +75,13 @@ mod imp {
         // Without Accessibility the events are dropped without an error, so ask first.
         if !unsafe { AXIsProcessTrusted() } {
             ask_for_accessibility();
-            return Err("could not type: allow your terminal (or the app that runs yapyap) in System Settings > \
-                        Privacy & Security > Accessibility"
-                .into());
+            // Name what needs the permission: yapyap.app when it runs as the app, else the program that started it.
+            let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+            let who = match exe.find(".app/Contents/MacOS/") {
+                Some(i) => format!("{} (remove it there and add it again after an update)", &exe[..i + 4]),
+                None => "your terminal, or the app that runs yapyap,".to_string(),
+            };
+            return Err(format!("could not type: allow {who} in System Settings > Privacy & Security > Accessibility"));
         }
         // macOS takes at most 20 UTF-16 units per event.
         for chunk in super::utf16_chunks(text, 20) {
