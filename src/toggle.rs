@@ -77,7 +77,20 @@ fn record(cfg: &Config) -> Result<(), String> {
             Err(_) => Next::Go,
         }
     };
+    use std::io::IsTerminal;
+    let to_term = !tuios::inside() && std::io::stderr().is_terminal();
+    let mut sounded = false;
     let mut show = |s: Show| {
+        // A sound once the microphone is on, so a window-manager key says it heard you.
+        if !sounded && matches!(s, Show::Loading | Show::Live { .. }) {
+            sounded = true;
+            if !tuios::inside() {
+                output::sound("start");
+            }
+        }
+        if matches!(s, Show::Finishing) && !tuios::inside() {
+            output::sound("stop");
+        }
         // The daemon takes 8 UI updates a second; 3 is plenty for a dock cell.
         if drawn.elapsed() < Duration::from_millis(330) && !matches!(s, Show::Finishing) {
             return;
@@ -95,12 +108,33 @@ fn record(cfg: &Config) -> Result<(), String> {
             Show::Finishing => "● finishing".into(),
         };
         tuios::cell(&text);
+        if to_term {
+            let plain = text.replace(red, "●");
+            let w: String = plain.chars().take(70).collect();
+            eprint!("\r\x1b[K{w}");
+        }
     };
+    // Run in a terminal: Enter stops it too (and the words are typed into that terminal).
+    if to_term && std::io::stdin().is_terminal() {
+        eprintln!("recording: press Enter, or run `yapyap toggle` again, to stop");
+        std::thread::spawn(|| {
+            let mut line = String::new();
+            if std::io::stdin().read_line(&mut line).is_ok() {
+                let _ = std::fs::write(stop_path(), "finish\n");
+            }
+        });
+    }
     let Some(text) = recorder::record(cfg, &mut next, &mut show)? else {
         return Ok(());
     };
+    if to_term {
+        eprintln!();
+    }
     if text.is_empty() {
         tuios::notify("heard nothing", "warning");
+        if !tuios::inside() {
+            output::desktop_notify("heard nothing: is the microphone allowed for this app?");
+        }
         return Ok(());
     }
     if let Some(t) = start_target {
