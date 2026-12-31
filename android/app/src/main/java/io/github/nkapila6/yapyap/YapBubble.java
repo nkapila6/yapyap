@@ -373,11 +373,26 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
      * Types the words in at the field's cursor (replacing a selection), with a space before them when needed, and puts the
      * cursor after them. If the app does not let its text be set, the words go on the clipboard and are pasted instead.
      */
+    /**
+     * Some apps, WhatsApp among them, report an empty field's placeholder ("Message") as its text without marking it a
+     * hint. When the text is exactly the hint or the field's label, the field is empty.
+     */
+    static boolean isPlaceholder(AccessibilityNodeInfo n) {
+        CharSequence text = n.getText();
+        if (text == null || text.length() == 0) return false;
+        String t = text.toString().trim();
+        return same(t, n.getHintText()) || same(t, n.getContentDescription());
+    }
+
+    private static boolean same(String t, CharSequence other) {
+        return other != null && t.equalsIgnoreCase(other.toString().trim());
+    }
+
     private boolean insert(String words) {
         AccessibilityNodeInfo n = target;
         if (n == null) return false;
         n.refresh();
-        CharSequence cur = n.isShowingHintText() || n.getText() == null ? "" : n.getText();
+        CharSequence cur = n.isShowingHintText() || isPlaceholder(n) || n.getText() == null ? "" : n.getText();
         int a = n.getTextSelectionStart(), b = n.getTextSelectionEnd();
         if (a < 0 || a > cur.length()) a = b = cur.length();
         if (b < a || b > cur.length()) b = a;

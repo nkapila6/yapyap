@@ -42,6 +42,8 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
     private long started;
     private String prefix = "";
     private boolean composing;
+    /** The length of a placeholder the field holds as text, which the first words replace; 0 when there is none. */
+    private int placeholder;
     /** Where this dictation is going: the app (for the history), and whether it is a password field (never logged). */
     private String app = "";
     private boolean secret;
@@ -215,9 +217,10 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
             return;
         }
         InputConnection ic = getCurrentInputConnection();
-        CharSequence before = ic == null ? null : ic.getTextBeforeCursor(1, 0);
-        prefix = before != null && before.length() > 0 && !Character.isWhitespace(before.charAt(0)) ? " " : "";
         EditorInfo ei = getCurrentInputEditorInfo();
+        placeholder = placeholderLength(ic, ei);
+        CharSequence before = ic == null || placeholder > 0 ? null : ic.getTextBeforeCursor(1, 0);
+        prefix = before != null && before.length() > 0 && !Character.isWhitespace(before.charAt(0)) ? " " : "";
         secret = ei != null && isPassword(ei.inputType);
         app = ei == null ? "" : appName(ei.packageName);
         composing = false;
@@ -242,6 +245,11 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         }
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || text.isEmpty()) return;
+        if (placeholder > 0) {
+            // The field holds only its placeholder: the words replace it.
+            ic.setComposingRegion(0, placeholder);
+            placeholder = 0;
+        }
         ic.setComposingText(prefix + text, 1);
         composing = true;
     }
@@ -270,6 +278,18 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         composing = false;
         idle();
         setStatus(why);
+    }
+
+    /**
+     * The length of the field's text when that text is only its placeholder, or 0. Some apps, WhatsApp among them, put
+     * the placeholder ("Message") in the field as real text.
+     */
+    private static int placeholderLength(InputConnection ic, EditorInfo ei) {
+        if (ic == null || ei == null || ei.hintText == null) return 0;
+        android.view.inputmethod.ExtractedText et = ic.getExtractedText(new android.view.inputmethod.ExtractedTextRequest(), 0);
+        if (et == null || et.text == null || et.text.length() == 0) return 0;
+        String t = et.text.toString();
+        return t.trim().equalsIgnoreCase(ei.hintText.toString().trim()) ? t.length() : 0;
     }
 
     private static boolean isPassword(int type) {
