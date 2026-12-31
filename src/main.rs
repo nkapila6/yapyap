@@ -178,6 +178,8 @@ fn main() {
         eprintln!("yapyap: {e}");
         if tuios::inside() {
             tuios::notify(&e, "error");
+        } else if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+            output::desktop_notify(&e);
         }
         std::process::exit(1);
     }
