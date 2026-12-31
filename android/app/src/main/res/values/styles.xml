@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The platform's Material theme in yapyap's coral, drawn edge to edge under clear system bars. -->
+    <style name="Yap" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#E24B4A</item>
+        <item name="android:colorPrimaryDark">#B83A39</item>
+        <item name="android:colorAccent">#E24B4A</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@android:color/white</item>
+    </style>
+</resources>

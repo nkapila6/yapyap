@@ -106,6 +106,12 @@ public class YapKeyboard extends InputMethodService implements Dictation.Listene
         root.addView(row, new LinearLayout.LayoutParams(-1, dp(50)));
 
         idle();
+        // Android 15 draws keyboards under the navigation bar, where the system puts its own
+        // hide and switch buttons: keep the keys above it.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(dp(10), dp(10), dp(10), dp(8) + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
         return root;
     }
 

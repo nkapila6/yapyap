@@ -51,9 +51,17 @@ public class SetupActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(24), dp(40), dp(24), dp(32));
 
-        TextView title = text("yapyap", 40, YapKeyboard.CORAL);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.ic_logo);
+        head.addView(logo, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView title = text("yapyap", 36, YapKeyboard.CORAL);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        col.addView(title);
+        title.setPadding(dp(10), 0, 0, dp(4));
+        head.addView(title);
+        col.addView(head);
         col.addView(text("you yap, it types. Your voice is turned into words on this phone; nothing is sent anywhere.", 16, 0xFF444448));
 
         col.addView(step("1  Language"));
@@ -135,6 +143,22 @@ public class SetupActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Color.WHITE);
         scroll.addView(col);
+        // Android 15 draws apps under the status and gesture bars: keep the content clear of them.
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            // The status bar inset goes on the scroll view so text scrolls out of sight below it.
+            scroll.setPadding(0, insets.getSystemWindowInsetTop(), 0, 0);
+            col.setPadding(dp(24), dp(28), dp(24), dp(32) + insets.getSystemWindowInsetBottom());
+            int below = insets.getSystemWindowInsetBottom();
+            // When a keyboard opens, scroll the field being typed into just above it.
+            View focused = getCurrentFocus();
+            if (focused instanceof EditText && focused.getParent() == col) {
+                v.postDelayed(() -> {
+                    int want = focused.getBottom() + dp(24) - (scroll.getHeight() - scroll.getPaddingTop() - below);
+                    if (want > scroll.getScrollY()) scroll.smoothScrollTo(0, want);
+                }, 150);
+            }
+            return insets;
+        });
         setContentView(scroll);
     }
 
@@ -170,8 +194,13 @@ public class SetupActivity extends Activity {
 
         boolean on = enabled();
         done(enableButton, on, "✓  yapyap keyboard is on", "Turn on the yapyap keyboard");
-        switchButton.setText("Switch keyboards");
-        switchButton.setEnabled(on);
+        switchButton.setText("Switch to yapyap now");
+        GradientDrawable outline = new GradientDrawable();
+        outline.setCornerRadius(dp(10));
+        outline.setStroke(dp(2), YapKeyboard.CORAL);
+        switchButton.setBackground(outline);
+        switchButton.setTextColor(YapKeyboard.CORAL);
+        switchButton.setVisibility(on ? View.VISIBLE : View.GONE);
         refreshHistory();
     }
 
