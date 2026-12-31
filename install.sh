@@ -86,6 +86,12 @@ PLIST
   say "made $app (the first hotkey use asks for the microphone, then Accessibility to type)"
 fi
 
+# Permissions: the microphone, and typing (Accessibility on macOS), asked once while someone is at the terminal.
+if [ -z "${YAPYAP_NO_SETUP:-}" ] && [ -r /dev/tty ] && ( : < /dev/tty ) 2>/dev/null; then
+  say "checking permissions (the microphone, and typing into other apps)…"
+  "$bin" setup < /dev/tty || say "run `yapyap setup` again when you are ready"
+fi
+
 # Languages: from YAPYAP_LANGUAGES, or asked on the terminal (this script's stdin is the pipe from curl).
 langs=${YAPYAP_LANGUAGES:-}
 if [ "$langs" != keep ]; then
