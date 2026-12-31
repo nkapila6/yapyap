@@ -91,10 +91,14 @@ languages and the hours you talk most. Only counts are kept, never the words, in
 `stats = false` stops the counting.
 
 `yapyap color` lists the six accents the Android app has (coral, violet, teal, blue, amber, graphite) and `yapyap color
-teal` picks one for the popup, the floating card and the stats. A soft chime, made by yapyap itself, plays when
+teal` picks one for the popup, the floating card and the stats. The floating card has the Android app's voice orb, drawn
+the same way on every system, and `yapyap orb rings` picks how it moves: aura, bars, rings, orbit or calm, as on the
+phone. `yapyap overlay-test` shows the card with a made-up voice. A soft chime, made by yapyap itself, plays when
 listening starts and stops; `yapyap sounds off` turns it off.
 
 ## Its own hotkey
+
+<p align="center"><img src="assets/desktop/card.png" alt="The floating card on Windows: the voice orb, listening for 5 seconds in English, and the words so far" width="560"></p>
 
 `yapyap listen` stays in the background and waits for one key from any app: press it, talk, press it again, and the
 words are typed where you were. `yapyap listen --hold` is push-to-talk: hold the key while you talk and let go to finish.
@@ -244,13 +248,14 @@ max_seconds = 300
 submit = false               # tuios: true sends the words to the agent at once
 target = "start"             # tuios: "stop" types into the pane focused when you stop
 color = "coral"              # coral, violet, teal, blue, amber or graphite
+orb = "aura"                 # how the card's orb moves: aura, bars, rings, orbit or calm
 sounds = true                # the chimes when listening starts and stops
 hotkey = "ctrl+alt+y"        # for `yapyap listen`; "cmd+shift+space" is the macOS default
 stats = true                 # count words for `yapyap stats`
 words = ["yap yap=yapyap"]   # your own spellings, "heard=typed"
 ```
 
-`yapyap color`, `yapyap hotkey`, `yapyap sounds` and `yapyap words` change these for you.
+`yapyap color`, `yapyap orb`, `yapyap hotkey`, `yapyap sounds` and `yapyap words` change these for you.
 
 ## What is where
 
