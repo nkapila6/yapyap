@@ -7,6 +7,7 @@ mod keys;
 mod langs;
 mod models;
 mod output;
+mod overlay;
 mod recorder;
 mod toggle;
 mod tui;
@@ -167,6 +168,19 @@ fn main() {
                 Ok(())
             }
             "update" => update(),
+            "overlay-test" => {
+                let mut o = overlay::Overlay::open().ok_or("no floating window on this system")?;
+                let words = "Hey, this is the yapyap overlay. It floats above your windows and never takes the keyboard, so the words go into the field you were typing in.";
+                let t0 = std::time::Instant::now();
+                while t0.elapsed().as_secs() < 6 {
+                    let n = (t0.elapsed().as_millis() / 120) as usize;
+                    let shown: Vec<&str> = words.split(' ').take(n).collect();
+                    o.set(&format!("● listening  0:{:02}   English", t0.elapsed().as_secs()), &shown.join(" "));
+                    o.pump();
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+                Ok(())
+            }
             "devices" => {
                 for d in audio::list()? {
                     println!("{d}");
