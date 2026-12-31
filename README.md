@@ -71,9 +71,11 @@ languages inside one sentence (Hinglish) goes to the language it hears most; Tin
 
 ## A hotkey from your window manager
 
-Bind one key to `yapyap toggle`: press it in any text field, talk, press it again, and the words are typed there. No
-window opens. On macOS you hear a sound and see a notification when it starts listening, and a second sound when it
-stops. A key per language (`--lang en`, `--lang hi`) starts faster than having yapyap work out the language.
+Bind one key to `yapyap toggle`: press it in any text field, talk, press it again, and the words are typed there. A
+small card floats near the bottom of the screen with the live words while you talk; it never takes the keyboard, so
+the words go into the field you were in. You also hear a sound when it starts and when it stops. Bind a second key to
+`yapyap cancel` to throw a recording away. A key per language (`--lang en`, `--lang hi`) starts faster than having
+yapyap work out the language.
 
 Window managers start programs without your shell's `PATH`, so give the full path: `which yapyap` prints it (usually
 `/Users/you/.local/bin/yapyap`).
@@ -83,6 +85,7 @@ Window managers start programs without your shell's `PATH`, so give the full pat
 ```toml
 "Alt + 9" = { exec = ["/Users/you/.local/bin/yapyap", "toggle", "--lang", "en"] }
 "Alt + 8" = { exec = ["/Users/you/.local/bin/yapyap", "toggle", "--lang", "hi"] }
+"Alt + Shift + 9" = { exec = ["/Users/you/.local/bin/yapyap", "cancel"] }
 ```
 
 [AeroSpace](https://github.com/nikitabobko/AeroSpace):
@@ -92,30 +95,15 @@ Window managers start programs without your shell's `PATH`, so give the full pat
 [mode.main.binding]
 alt-9 = 'exec-and-forget /Users/you/.local/bin/yapyap toggle --lang en'
 alt-8 = 'exec-and-forget /Users/you/.local/bin/yapyap toggle --lang hi'
+alt-shift-9 = 'exec-and-forget /Users/you/.local/bin/yapyap cancel'
 ```
 
-To see the words while you talk, use `yapyap popup --window`: it remembers the app you are in, opens the popup in a
-small Ghostty window, and when you press Enter goes back to that app and types the words into its field. They are on
-the clipboard too. `--terminal=kitty` (or WezTerm, Alacritty) uses another terminal.
+On macOS the hotkey runs yapyap as `~/Applications/yapyap.app`, so the microphone and typing permissions are
+yapyap's own (see Permissions). Errors from a hotkey show as a notification and go to `yapyap.log` in the state folder
+(`yapyap config` prints where). On Linux the card needs X11 (or XWayland); on pure Wayland you get the sounds and a
+notification instead.
 
-```toml
-# Rift
-"Alt + Shift + 9" = { exec = ["/Users/you/.local/bin/yapyap", "popup", "--window"] }
-
-# AeroSpace
-alt-shift-9 = 'exec-and-forget /Users/you/.local/bin/yapyap popup --window'
-
-[[on-window-detected]]
-if.window-title-regex-substring = 'yapyap'
-run = 'layout floating'
-```
-
-In Rift, add a rule that floats windows titled `yapyap`. Errors from a hotkey show as a notification and go to
-`yapyap.log` in the state folder (`yapyap config` prints where).
-
-On macOS, allow the microphone the first time, for the app that runs yapyap (Rift or AeroSpace for a hotkey, your
-terminal otherwise). Typing the words needs Accessibility for that same app, which a window manager already has
-(System Settings > Privacy & Security).
+`yapyap popup --window` still works if you prefer the terminal popup in its own window (Enter types, Esc cancels).
 
 ## tuios
 
@@ -126,8 +114,8 @@ tuios plugins install nkapila6/yapyap
 The plugin uses the yapyap on your computer (and installs it if there is none), so it shares your languages and
 models. It adds:
 
-- **Dictate (start / stop)**: run it from the palette or a key; the dock shows a red dot and the last words while you
-  talk; run it again and the words are typed into the focused pane, without pressing Enter, so you can read them first.
+- **Dictate (start / stop)**: run it from the palette or a key; the floating card shows your live words (and the
+  dock a red dot) while you talk; run it again and the words are typed into the focused pane, without pressing Enter, so you can read them first.
 - **Dictate in a popup**: the popup, as a tuios popup.
 - A microphone cell in the dock; click it to start or stop.
 
