@@ -6,7 +6,8 @@
 coding agent's prompt. Speech recognition runs on your machine with Telegram's open
 [TinyASR](https://github.com/dkaraush/tinyasr) models (75 languages, 30-40 MB a pack). Nothing leaves your computer.
 
-yapyap is one small binary for macOS, Linux and Windows, with a [tuios](https://tuios.dev) plugin in the same repo.
+yapyap is one small binary for macOS, Linux and Windows, with plugins for [tuios](https://tuios.dev) and herdr, and an
+early [Android keyboard](android/), all in this repo.
 
 > yapyap is an independent project. It is not made or endorsed by Telegram. See [NOTICE](NOTICE).
 
@@ -142,7 +143,7 @@ tuios runs native plugins on Linux and macOS today.
 ## herdr
 
 ```sh
-herdr plugin install nkapila6/yapyap/herdr
+herdr plugin install nkapila6/yapyap/plugins/herdr
 ```
 
 The plugin runs the yapyap on your PATH (install it first), and puts the words straight into the pane with
@@ -173,6 +174,13 @@ description = "Dictate in a popup"
 Check that the keys are free in your herdr config first. `herdr plugin log list --plugin nkapila6.yapyap` shows
 what went wrong if nothing happens.
 
+## Android
+
+An early keyboard app: one big mic key, your words appear in the field as you talk, and it works in any app. The
+same TinyASR models run on the phone. Download `yapyap-android.apk` from the
+[latest release](https://github.com/nkapila6/yapyap/releases/latest), open yapyap, and follow its four setup steps.
+More in [android/README.md](android/README.md).
+
 ## Settings
 
 `yapyap config` prints where the file lives. Every key is optional:
@@ -186,14 +194,24 @@ submit = false               # tuios: true sends the words to the agent at once
 target = "start"             # tuios: "stop" types into the pane focused when you stop
 ```
 
+## What is where
+
+| Folder | What |
+|---|---|
+| [core/](core/) | The speech core both apps share: the model table, the languages, the transcript |
+| [desktop/](desktop/) | The `yapyap` app for macOS, Windows and Linux: commands, the terminal popup and the floating card ([ui/](desktop/src/ui/)), tuios and herdr support ([integrations/](desktop/src/integrations/)) |
+| [android/](android/) | The Android keyboard: the app ([app/](android/app/)) and its Rust layer ([jni/](android/jni/)) |
+| [plugins/](plugins/) | The tuios and herdr plugins (`tuios-plugin.toml` stays at the top, where tuios looks for it) |
+| [install.sh](install.sh) | The installer for macOS and Linux |
+
 ## Dependencies
 
 Two crates: `tinyasr` (the recogniser, which has none of its own) and `cpal` (the microphone). Downloads use the
-system's `curl`; gzip, SHA-256, WAV and the config are read by a few hundred lines of code in [src/util.rs](src/util.rs)
-and [src/config.rs](src/config.rs). `cargo build --no-default-features` leaves out the microphone (and `cpal`)
+system's `curl`; gzip, SHA-256, WAV and the config are read by a few hundred lines of code in [desktop/src/util.rs](desktop/src/util.rs)
+and [desktop/src/config.rs](desktop/src/config.rs). `cargo build --no-default-features` leaves out the microphone (and `cpal`)
 for a build that only transcribes files.
 
-To build it yourself: `cargo build --release` (on Linux the microphone needs `libasound2-dev` or `alsa-lib-devel`).
+To build it yourself: `cargo build --release` at the top (it builds `desktop/`) (on Linux the microphone needs `libasound2-dev` or `alsa-lib-devel`).
 
 ## License
 

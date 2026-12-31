@@ -22,6 +22,9 @@ tuios plugins install REPO@TAG
 
 The plugin uses the yapyap on your computer, and installs it if there is none.
 
+Android (early): download `yapyap-android.apk` below, open yapyap and follow its setup. It adds a keyboard with a
+mic key that works in any app.
+
 ## Use
 
 - `yapyap popup`: a small terminal popup with a live level meter and your words as you talk; Enter to finish,
@@ -37,7 +40,7 @@ a browser needs `xattr -d com.apple.quarantine yapyap` once.
 
 ## Files
 
-One archive per OS and chip, and `checksums.txt` with their SHA-256 sums. Each archive holds the binary, the
+One archive per OS and chip, `yapyap-android.apk`, and `checksums.txt` with their SHA-256 sums. Each archive holds the binary, the
 licence (Apache-2.0), NOTICE and the README.
 
 yapyap is an independent project, not made or endorsed by Telegram.
