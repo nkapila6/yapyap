@@ -133,7 +133,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         holder = new FrameLayout(this);
         bubble = new Orb(this, SIZES[0], true); // the white ring makes it stand out over dark and light apps alike
         bubble.setContentDescription("yapyap: tap to dictate, hold to switch language");
-        holder.addView(bubble, new FrameLayout.LayoutParams(dp(SIZES[0] * 3), dp(SIZES[0] * 3)));
+        holder.addView(bubble, new FrameLayout.LayoutParams(dp(SIZES[0] * 3.4f), dp(SIZES[0] * 3.4f)));
         bubble.setAlpha(RESTING);
         panel.addView(holder, new LinearLayout.LayoutParams(-2, -2));
         touch(bubble);
@@ -230,7 +230,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
         int i = Math.max(0, Math.min(SIZES.length - 1, Models.prefs(this).getInt("bubble_size", 0)));
         bubble.setCore(SIZES[i]);
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) bubble.getLayoutParams();
-        p.width = p.height = dp(SIZES[i] * 3);
+        p.width = p.height = dp(SIZES[i] * 3.4f);
         bubble.setLayoutParams(p);
         bubble.applyLook();
         cardStatus.setTextColor(Orb.COLORS[Orb.colorChoice(this)]);
@@ -377,6 +377,7 @@ public class YapBubble extends AccessibilityService implements Dictation.Listene
             flash("Could not type here; copied, paste it with a long press.");
         }
         if (!secret) History.add(this, Models.lang(this), app, text);
+        Stats.count(this, text, app, Models.lang(this));
     }
 
     @Override
