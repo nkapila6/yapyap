@@ -108,6 +108,9 @@ fn main() {
                 let cfg = cfg()?;
                 engine::fetch(&cfg, &mut progress)?;
                 let m = engine::load(&cfg)?;
+                if flag("--live") {
+                    return replay(&m, &cfg, file);
+                }
                 let (l, text) = engine::transcribe_wav(&m, &cfg, file)?;
                 if cfg.languages.len() > 1 {
                     eprintln!("({})", langs::name(&l).unwrap_or(&l));
@@ -227,4 +230,25 @@ fn update() -> Result<(), String> {
         .status()
         .map_err(|e| format!("could not run sh: {e}"))?;
     if status.success() { Ok(()) } else { Err("the update failed (see above)".into()) }
+}
+
+/// Feeds a WAV file through the live path in 40 ms pieces, as the microphone does, and prints the words each time they
+/// change: what the popup would show, and when.
+fn replay(m: &engine::Loaded, cfg: &Config, path: &str) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let (mono, rate) = util::read_wav(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    let pcm = audio::Resampler::new(rate).push(&mono);
+    let mut live = recorder::Live::new(m, cfg)?;
+    let mut last = String::new();
+    for (i, chunk) in pcm.chunks(640).enumerate() {
+        live.push(chunk, false)?;
+        let now = format!("[{}] {} | {}", live.lang, engine::join(&live.t.done), engine::join(&live.t.open));
+        if now != last {
+            println!("{:5.2}s {now}", (i + 1) as f32 * 0.04);
+            last = now;
+        }
+    }
+    live.push(&[], true)?;
+    println!("final [{}] {}", live.lang.clone(), live.finish());
+    Ok(())
 }
